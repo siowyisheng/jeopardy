@@ -34,6 +34,13 @@ export const DECIDING_MS = 750;
  */
 export const TIME_UP_GRACE_MS = 1000;
 export const MAX_CONTESTANTS = 9;
+export const MAX_TEAMS = 9;
+/** Suggested Team names, in order. */
+export const TEAM_NAMES = ['Mondstadt', 'Liyue', 'Inazuma', 'Sumeru', 'Fontaine', 'Natlan', 'Snezhnaya', 'Nod-Krai', "Khaenri'ah"];
+
+/** The Wrong Response Penalty: how much of the Value a wrong Response costs. */
+export type Penalty = 'off' | 'half' | 'full';
+export const PENALTIES: readonly Penalty[] = ['off', 'half', 'full'];
 
 /** Contestant colors, assigned in join order: the seven elements, then extras. */
 export const PALETTE = ['#ef7a35', '#3fa9f5', '#4fd1a5', '#b07ce8', '#9ccb3b', '#8fdcef', '#f5b72e', '#ff7fb0', '#e8e2d4'];
@@ -42,7 +49,17 @@ export interface Contestant {
   deviceId: string;
   name: string;
   color: string;
-  /** In millions of Mora. May be negative. */
+  /** In millions of Mora. May be negative, or a half-million. Unused while Teams are on. */
+  score: number;
+  /** The Team they play for, when Teams are on. */
+  teamId?: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  color: string;
+  /** In millions of Mora. */
   score: number;
 }
 
@@ -104,6 +121,10 @@ export interface JeopardyGame {
   current: OpenClue | null;
   showFinal: boolean;
   timerSeconds: number;
+  penalty: Penalty;
+  teamsOn: boolean;
+  /** Kept while Teams are off, so turning them back on restores them. */
+  teams: Team[];
   /** The game as it was just before the last Correct/Wrong, for Undo. */
   beforeLastJudgement: Omit<JeopardyGame, 'beforeLastJudgement'> | null;
 }
@@ -118,6 +139,7 @@ export const buzzKey = (game: JeopardyGame) => (game.current ? `${game.id}-${gam
 /** Milliseconds for the Buzz Timer, counted from 0. */
 export const timerMs = (game: Pick<JeopardyGame, 'timerSeconds'>) => game.timerSeconds * 1000;
 
+/** A New Game keeps the Contestants, Teams and settings of `previous`; Scores go back to 0. */
 export function newJeopardyGame(previous?: JeopardyGame): JeopardyGame {
   return {
     id: Math.random().toString(36).slice(2, 8) + Date.now().toString(36),
@@ -130,16 +152,59 @@ export function newJeopardyGame(previous?: JeopardyGame): JeopardyGame {
     current: null,
     showFinal: false,
     timerSeconds: previous?.timerSeconds ?? DEFAULT_TIMER_SECONDS,
+    penalty: previous?.penalty ?? 'off',
+    teamsOn: previous?.teamsOn ?? false,
+    teams: (previous?.teams ?? []).map((t) => ({ ...t, score: 0 })),
     beforeLastJudgement: null,
   };
 }
 
+/** Fills in settings missing from games saved before they existed. */
+export const withDefaults = (game: JeopardyGame): JeopardyGame => ({
+  ...game,
+  penalty: game.penalty ?? 'off',
+  teamsOn: game.teamsOn ?? false,
+  teams: game.teams ?? [],
+});
+
 const contestant = (game: JeopardyGame, deviceId: string) => game.contestants.find((c) => c.deviceId === deviceId);
+
+/** The Team a Contestant plays for, while Teams are on. */
+export const teamOf = (game: JeopardyGame, deviceId: string | undefined): Team | undefined => {
+  if (!game.teamsOn) return undefined;
+  const id = contestant(game, deviceId ?? '')?.teamId;
+  return game.teams.find((t) => t.id === id);
+};
+
+/** A Contestant's color: their Team's while Teams are on. */
+export const colorOf = (game: JeopardyGame, c: Contestant) => teamOf(game, c.deviceId)?.color ?? c.color;
+
+/** The Score a Contestant plays for: their Team's while Teams are on. */
+export const scoreOf = (game: JeopardyGame, c: Contestant) => (game.teamsOn ? teamOf(game, c.deviceId)?.score ?? 0 : c.score);
+
+/** Adds `delta` to the Score the Contestant plays for. */
+function addScore(game: JeopardyGame, deviceId: string, delta: number): JeopardyGame {
+  if (game.teamsOn) {
+    const team = teamOf(game, deviceId);
+    return team ? { ...game, teams: game.teams.map((t) => (t.id === team.id ? { ...t, score: t.score + delta } : t)) } : game;
+  }
+  return { ...game, contestants: game.contestants.map((c) => (c.deviceId === deviceId ? { ...c, score: c.score + delta } : c)) };
+}
+
+const betweenClues = (game: JeopardyGame) => !['open', 'deciding', 'answering'].includes(game.current?.stage ?? '');
+
+export function setPenalty(game: JeopardyGame, penalty: Penalty): Result {
+  if (!PENALTIES.includes(penalty)) return 'Pick off, half or full.';
+  if (!betweenClues(game)) return 'Change the Wrong Response Penalty between Clues.';
+  return { ...game, penalty };
+}
+
+/** What a wrong Response on a Clue of this Value costs. */
+export const penaltyFor = (game: JeopardyGame, value: number) => (game.penalty === 'full' ? value : game.penalty === 'half' ? value / 2 : 0);
 
 export function setTimerSeconds(game: JeopardyGame, seconds: number): Result {
   if (!(TIMER_CHOICES as readonly number[]).includes(seconds)) return 'Pick 5, 10, 15 or 30 seconds.';
-  const stage = game.current?.stage;
-  if (stage === 'open' || stage === 'deciding' || stage === 'answering') return 'Change the Buzz Timer between Clues.';
+  if (!betweenClues(game)) return 'Change the Buzz Timer between Clues.';
   return { ...game, timerSeconds: seconds };
 }
 
@@ -174,7 +239,62 @@ export function leave(game: JeopardyGame, deviceId: string): Result {
   return { ...game, contestants: game.contestants.filter((c) => c.deviceId !== deviceId) };
 }
 
-/** The Host removes a Contestant, any time. Their Score goes with them; Undo doesn't bring them back. */
+// ---------- Teams ----------
+
+export function setTeamsOn(game: JeopardyGame, on: boolean): Result {
+  if (game.started) return 'Teams can only be turned on or off in the Lobby.';
+  if (!on) return { ...game, teamsOn: false };
+  const g = { ...game, teamsOn: true };
+  return g.teams.length > 0 ? g : addTeam(addTeam(g) as JeopardyGame);
+}
+
+export function addTeam(game: JeopardyGame): Result {
+  if (game.teams.length >= MAX_TEAMS) return `At most ${MAX_TEAMS} Teams.`;
+  const colors = new Set(game.teams.map((t) => t.color));
+  // Skip a suggestion already in use, even inside a renamed Team ("Liyue Qixing" uses up "Liyue").
+  const used = (n: string) => game.teams.some((t) => t.name.toLowerCase().includes(n.toLowerCase()));
+  const name = TEAM_NAMES.find((n) => !used(n)) ?? `Team ${game.teams.length + 1}`;
+  const color = PALETTE.find((p) => !colors.has(p)) ?? PALETTE[game.teams.length % PALETTE.length];
+  const id = Math.random().toString(36).slice(2, 8);
+  return { ...game, teams: [...game.teams, { id, name, color, score: 0 }] };
+}
+
+export function renameTeam(game: JeopardyGame, teamId: string, name: string): Result {
+  const clean = name.trim().slice(0, 20);
+  if (!clean) return 'Give the Team a name.';
+  if (!game.teams.some((t) => t.id === teamId)) return 'No such Team.';
+  return { ...game, teams: game.teams.map((t) => (t.id === teamId ? { ...t, name: clean } : t)) };
+}
+
+/** Deletes a Team nobody is on. Its Score goes with it. */
+export function deleteTeam(game: JeopardyGame, teamId: string): Result {
+  if (game.contestants.some((c) => c.teamId === teamId)) return 'Move everyone off this Team first.';
+  return { ...game, teams: game.teams.filter((t) => t.id !== teamId) };
+}
+
+/** A Contestant picks their Team: in the Lobby, or once when joining after the game has begun. */
+export function chooseTeam(game: JeopardyGame, deviceId: string, teamId: string): Result {
+  const c = contestant(game, deviceId);
+  if (!c) return 'Join first.';
+  if (!game.teamsOn) return 'Teams are off.';
+  if (!game.teams.some((t) => t.id === teamId)) return 'No such Team.';
+  if (game.started && teamOf(game, deviceId)) return 'Only the Host can move you to another Team now.';
+  return moveToTeam(game, deviceId, teamId);
+}
+
+/** The Host moves a Contestant to a Team, any time. The Score stays with the Team. */
+export function moveToTeam(game: JeopardyGame, deviceId: string, teamId: string): Result {
+  if (!contestant(game, deviceId)) return 'No such Contestant.';
+  if (!game.teams.some((t) => t.id === teamId)) return 'No such Team.';
+  return { ...game, contestants: game.contestants.map((c) => (c.deviceId === deviceId ? { ...c, teamId } : c)) };
+}
+
+export function adjustTeamScore(game: JeopardyGame, teamId: string, delta: number): Result {
+  if (!game.teams.some((t) => t.id === teamId)) return 'No such Team.';
+  return { ...game, teams: game.teams.map((t) => (t.id === teamId ? { ...t, score: t.score + delta } : t)) };
+}
+
+/** The Host removes a Contestant, any time. Their Score goes with them (their Team keeps its); Undo doesn't bring them back. */
 export function removeContestant(game: JeopardyGame, deviceId: string, now: number): Result {
   if (!contestant(game, deviceId)) return 'No such Contestant.';
   const without = <G extends Omit<JeopardyGame, 'beforeLastJudgement'>>(g: G): G => ({
@@ -202,6 +322,7 @@ export function begin(game: JeopardyGame): Result {
   if (game.started) return 'Already begun.';
   if (!game.clueSetId) return 'Choose a Clue Set first.';
   if (game.contestants.length === 0) return 'Wait for at least one Contestant.';
+  if (game.teamsOn && game.contestants.some((c) => !teamOf(game, c.deviceId))) return 'Everyone needs a Team first.';
   return { ...game, started: true };
 }
 
@@ -252,9 +373,16 @@ export function playAudioAgain(game: JeopardyGame): Result {
 
 // ---------- Playing a Clue ----------
 
+/** True if a Contestant may not Buzz on the current Clue: they (or, with Teams on, a teammate) responded wrongly, or they have no Team yet. */
+export function barred(game: JeopardyGame, deviceId: string): boolean {
+  const wrong = game.current?.wrong ?? [];
+  if (!game.teamsOn) return wrong.includes(deviceId);
+  const team = teamOf(game, deviceId);
+  return !team || wrong.some((id) => id === deviceId || teamOf(game, id)?.id === team.id);
+}
+
 /** Contestants who may still Buzz on the current Clue. */
-export const eligible = (game: JeopardyGame) =>
-  game.contestants.filter((c) => !game.current?.wrong.includes(c.deviceId)).map((c) => c.deviceId);
+export const eligible = (game: JeopardyGame) => game.contestants.filter((c) => !barred(game, c.deviceId)).map((c) => c.deviceId);
 
 export function start(game: JeopardyGame, now: number): Result {
   const clue = game.current;
@@ -328,19 +456,14 @@ export function judgeCorrect(game: JeopardyGame): Result {
   const clue = game.current;
   if (clue?.stage !== 'answering') return 'Nobody is answering.';
   const responder = clue.responder!;
-  return {
-    ...game,
-    beforeLastJudgement: snapshot(game),
-    contestants: game.contestants.map((c) => (c.deviceId === responder ? { ...c, score: c.score + clue.value } : c)),
-    current: { ...clue, stage: 'revealed', correctBy: responder },
-  };
+  return { ...addScore(game, responder, clue.value), beforeLastJudgement: snapshot(game), current: { ...clue, stage: 'revealed', correctBy: responder } };
 }
 
 /** After a wrong Response: a fresh Countdown for those who may still Buzz, or the Response if nobody can. */
 function reopenOrReveal(game: JeopardyGame, wrong: string[], now: number): JeopardyGame {
   const clue = game.current!;
-  const everyoneWrong = game.contestants.every((c) => wrong.includes(c.deviceId));
   const cleared = { ...clue, wrong, buzzes: [], decideAt: undefined, responder: undefined, pickedAt: undefined };
+  const everyoneWrong = eligible({ ...game, current: cleared }).length === 0;
   return {
     ...game,
     current: everyoneWrong ? { ...cleared, stage: 'revealed' } : { ...cleared, stage: 'open', window: clue.window + 1, openedAt: now },
@@ -350,17 +473,29 @@ function reopenOrReveal(game: JeopardyGame, wrong: string[], now: number): Jeopa
 export function judgeWrong(game: JeopardyGame, now: number): Result {
   const clue = game.current;
   if (clue?.stage !== 'answering') return 'Nobody is answering.';
-  // A wrong Response costs nothing: the Contestant just can't Buzz again on this Clue.
-  return reopenOrReveal({ ...game, beforeLastJudgement: snapshot(game) }, [...clue.wrong, clue.responder!], now);
+  // The Contestant (and their Team) can't Buzz again on this Clue, and the Wrong Response Penalty applies.
+  const responder = clue.responder!;
+  const charged = addScore(game, responder, -penaltyFor(game, clue.value));
+  return reopenOrReveal({ ...charged, beforeLastJudgement: snapshot(game) }, [...clue.wrong, responder], now);
 }
 
-/** Puts the game back as it was before the last Correct/Wrong. Removed Contestants stay removed; newcomers stay. */
+/**
+ * Puts the Clue and the Scores back as they were before the last Correct/Wrong. Who is in the game, the Teams and the
+ * settings stay as they are now: removed Contestants stay removed, newcomers stay.
+ */
 export function undoJudgement(game: JeopardyGame): Result {
   const before = game.beforeLastJudgement;
   if (!before) return 'Nothing to undo.';
-  const kept = before.contestants.filter((c) => !game.removed.includes(c.deviceId));
-  const newcomers = game.contestants.filter((c) => !kept.some((k) => k.deviceId === c.deviceId));
-  return { ...before, contestants: [...kept, ...newcomers], removed: game.removed, beforeLastJudgement: null };
+  return {
+    ...game,
+    round: before.round,
+    used: before.used,
+    current: before.current,
+    showFinal: before.showFinal,
+    contestants: game.contestants.map((c) => ({ ...c, score: before.contestants.find((b) => b.deviceId === c.deviceId)?.score ?? c.score })),
+    teams: game.teams.map((t) => ({ ...t, score: (before.teams ?? []).find((b) => b.id === t.id)?.score ?? t.score })),
+    beforeLastJudgement: null,
+  };
 }
 
 // ---------- Display ----------

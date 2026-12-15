@@ -56,7 +56,7 @@ function Author() {
     if (name?.trim()) setMessage(await update((s) => (s ? renameClueSet(s, entry.id, name) : 'Not loaded.')));
   };
   const remove = async (entry: ClueSetEntry) => {
-    if (!window.confirm(`Delete “${entry.name}”? Its Clues and Responses can’t be brought back.`)) return;
+    if (!window.confirm(`Delete “${entry.name}”? Its Clues and Correct Responses can’t be brought back.`)) return;
     setMessage(await update((s) => (s ? deleteClueSet(s, entry.id, playing) : 'Not loaded.')));
   };
 
@@ -203,7 +203,7 @@ function ClueEditor({ value, clue, onChange }: { value: number; clue: AuthoredCl
       ) : (
         <MediaField kind={clue.kind} url={clue.mediaUrl} onUrl={(mediaUrl) => onChange({ mediaUrl })} />
       )}
-      <input placeholder="Response" value={clue.response} onChange={(e) => onChange({ response: e.target.value })} />
+      <input placeholder="Correct Response" value={clue.response} onChange={(e) => onChange({ response: e.target.value })} />
     </div>
   );
 }
