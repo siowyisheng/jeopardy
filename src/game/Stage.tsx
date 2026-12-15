@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { serverNow } from '../shared/sharedDoc';
 import { findClue, isAuthored, type ClueSet } from './clueSets';
 import {
-  ANSWER_MS, CATEGORY_COUNT, VALUES, clueId, formatMora, formatReaction,
-  type Contestant, type JeopardyGame, type OpenClue,
+  ANSWER_MS, CATEGORY_COUNT, VALUES, clueId, colorOf, formatMora, formatReaction, teamOf,
+  type Contestant, type JeopardyGame, type OpenClue, type Team,
 } from './rules';
 import { MORA_ICON } from './useJeopardy';
 
@@ -97,7 +97,7 @@ export function ClueView({ game, clue, clueSet, children }: {
         ) : revealed ? (
           <div className="jp-response">
             <div className="jp-response-label">{winner ? `${winner.name} got it! +${formatMora(clue.value)}` : 'Nobody got it.'}</div>
-            <div className="jp-response-text">{found.clue.response || '(no Response written)'}</div>
+            <div className="jp-response-text">{found.clue.response || '(no Correct Response written)'}</div>
           </div>
         ) : found.clue.kind === 'text' ? (
           <p className="jp-clue-text">{found.clue.text}</p>
@@ -140,7 +140,7 @@ function ResponderBanner({ game, clue }: { game: JeopardyGame; clue: OpenClue })
   if (clue.stage === 'deciding') return <div className="jp-deciding">Deciding…</div>;
   if (!responder) return null;
   return (
-    <div className="jp-responder" style={{ '--c': responder.color } as CSSProperties}>
+    <div className="jp-responder" style={{ '--c': colorOf(game, responder) } as CSSProperties}>
       <span className="jp-responder-name">{responder.name}</span>
       <span className="jp-responder-time">{Math.max(0, Math.ceil((clue.pickedAt! + ANSWER_MS - now) / 1000))}</span>
     </div>
@@ -158,7 +158,7 @@ export function ReactionTimes({ game, clue }: { game: JeopardyGame; clue: OpenCl
         const c = byId(game, b.deviceId);
         if (!c) return null;
         return (
-          <li key={b.deviceId} style={{ '--c': c.color } as CSSProperties} className={b.deviceId === clue.responder ? 'jp-fastest' : ''}>
+          <li key={b.deviceId} style={{ '--c': colorOf(game, c) } as CSSProperties} className={b.deviceId === clue.responder ? 'jp-fastest' : ''}>
             <span className="jp-reaction-name">{c.name}</span>
             <span className="jp-reaction-time">{formatReaction(b.reactionMs)}</span>
             {b.late && <span className="jp-reaction-late" title="Reached the server after the Responder was picked">late</span>}
@@ -171,41 +171,77 @@ export function ReactionTimes({ game, clue }: { game: JeopardyGame; clue: OpenCl
 
 // ---------- Scores ----------
 
-/** One row per Contestant. `extra` adds controls to a row (the Host's ± and remove). */
-export function ScoreList({ game, me, extra }: { game: JeopardyGame; me?: string; extra?: (c: Contestant) => ReactNode }) {
+/** What a Contestant is doing on the current Clue, for the scoreboard. */
+function statusOf(game: JeopardyGame, c: Contestant) {
   const clue = game.current;
+  if (!clue) return '';
+  const buzzed = clue.buzzes.find((b) => b.deviceId === c.deviceId);
+  if (clue.wrong.includes(c.deviceId)) return '✗';
+  if (clue.responder === c.deviceId) return 'answering';
+  if (buzzed) return formatReaction(buzzed.reactionMs);
+  return '';
+}
+
+/**
+ * One row per Contestant, or with Teams on, one row per Team with its members under it.
+ * `extra` and `teamExtra` add controls to a row (the Host's ±, move and remove).
+ */
+export function ScoreList({ game, me, extra, teamExtra }: {
+  game: JeopardyGame;
+  me?: string;
+  extra?: (c: Contestant) => ReactNode;
+  teamExtra?: (t: Team) => ReactNode;
+}) {
+  const row = (c: Contestant, withScore: boolean) => {
+    const status = statusOf(game, c);
+    return (
+      <li key={c.deviceId} className={`${c.deviceId === me ? 'jp-me' : ''} ${withScore ? '' : 'jp-member'}`} style={{ '--c': colorOf(game, c) } as CSSProperties}>
+        {withScore && <span className="jp-score-dot" />}
+        <span className="jp-score-name">{c.name}</span>
+        {status && <span className="jp-score-status">{status}</span>}
+        {withScore && <span className="jp-score-value"><img src={MORA_ICON} alt="" /> {formatMora(c.score)}</span>}
+        {extra?.(c)}
+      </li>
+    );
+  };
+  if (!game.teamsOn) return <ul className="jp-scorelist">{game.contestants.map((c) => row(c, true))}</ul>;
+  const unassigned = game.contestants.filter((c) => !teamOf(game, c.deviceId));
   return (
-    <ul className="jp-scorelist">
-      {game.contestants.map((c) => {
-        const buzzed = clue?.buzzes.find((b) => b.deviceId === c.deviceId);
-        const status = clue?.wrong.includes(c.deviceId)
-          ? '✗'
-          : clue?.responder === c.deviceId
-            ? 'answering'
-            : buzzed && clue?.stage !== 'deciding'
-              ? formatReaction(buzzed.reactionMs)
-              : buzzed
-                ? 'buzzed'
-                : '';
-        return (
-          <li key={c.deviceId} className={c.deviceId === me ? 'jp-me' : ''} style={{ '--c': c.color } as CSSProperties}>
+    <div className="jp-teamlist">
+      {game.teams.map((t) => (
+        <ul key={t.id} className="jp-scorelist jp-team" style={{ '--c': t.color } as CSSProperties}>
+          <li className="jp-team-head">
             <span className="jp-score-dot" />
-            <span className="jp-score-name">{c.name}</span>
-            {status && <span className="jp-score-status">{status}</span>}
-            <span className="jp-score-value"><img src={MORA_ICON} alt="" /> {formatMora(c.score)}</span>
-            {extra?.(c)}
+            <span className="jp-score-name">{t.name}</span>
+            <span className="jp-score-value"><img src={MORA_ICON} alt="" /> {formatMora(t.score)}</span>
+            {teamExtra?.(t)}
           </li>
-        );
-      })}
-    </ul>
+          {game.contestants.filter((c) => c.teamId === t.id).map((c) => row(c, false))}
+        </ul>
+      ))}
+      {unassigned.length > 0 && (
+        <ul className="jp-scorelist jp-team jp-unassigned">
+          <li className="jp-team-head"><span className="jp-score-name">No Team yet</span></li>
+          {unassigned.map((c) => row(c, false))}
+        </ul>
+      )}
+    </div>
   );
 }
 
+interface Placing { key: string; name: string; color: string; score: number; members?: string[] }
+
 export function FinalScores({ game }: { game: JeopardyGame }) {
+  const entries: Placing[] = game.teamsOn
+    ? game.teams.map((t) => ({
+        key: t.id, name: t.name, color: t.color, score: t.score,
+        members: game.contestants.filter((c) => c.teamId === t.id).map((c) => c.name),
+      }))
+    : game.contestants.map((c) => ({ key: c.deviceId, name: c.name, color: c.color, score: c.score }));
   // Equal Scores share a place (1, 1, 3), so a tie never looks like a loss.
-  const sorted = [...game.contestants].sort((a, b) => b.score - a.score);
-  const ranked = sorted.map((c) => ({ c, place: sorted.findIndex((x) => x.score === c.score) + 1 }));
-  const at = (place: number) => ranked.filter((r) => r.place === place).map((r) => r.c);
+  const sorted = [...entries].sort((a, b) => b.score - a.score);
+  const ranked = sorted.map((e) => ({ e, place: sorted.findIndex((x) => x.score === e.score) + 1 }));
+  const at = (place: number) => ranked.filter((r) => r.place === place).map((r) => r.e);
   const rest = ranked.filter((r) => r.place > 3);
   return (
     <div className="jp-final jp-slide-from-right">
@@ -217,10 +253,11 @@ export function FinalScores({ game }: { game: JeopardyGame }) {
             <div key={place} />
           ) : (
             <div key={place} className={`jp-step jp-step-${place}`} style={{ '--c': group[0].color } as CSSProperties}>
-              {group.map((c) => (
-                <div key={c.deviceId} className="jp-step-entry" style={{ '--c': c.color } as CSSProperties}>
-                  <div className="jp-step-name">{c.name}</div>
-                  <div className="jp-step-score"><img src={MORA_ICON} alt="" /> {formatMora(c.score)}</div>
+              {group.map((e) => (
+                <div key={e.key} className="jp-step-entry" style={{ '--c': e.color } as CSSProperties}>
+                  <div className="jp-step-name">{e.name}</div>
+                  {e.members && <div className="jp-step-members">{e.members.join(' · ')}</div>}
+                  <div className="jp-step-score"><img src={MORA_ICON} alt="" /> {formatMora(e.score)}</div>
                 </div>
               ))}
               <div className="jp-step-block">{place}</div>
@@ -230,8 +267,8 @@ export function FinalScores({ game }: { game: JeopardyGame }) {
       </div>
       {rest.length > 0 && (
         <ol className="jp-rest">
-          {rest.map(({ c, place }) => (
-            <li key={c.deviceId} value={place} style={{ color: c.color }}>{c.name}: {formatMora(c.score)}</li>
+          {rest.map(({ e, place }) => (
+            <li key={e.key} value={place} style={{ color: e.color }}>{e.name}: {formatMora(e.score)}</li>
           ))}
         </ol>
       )}

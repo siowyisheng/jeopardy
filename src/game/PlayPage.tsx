@@ -5,8 +5,8 @@ import { NameGate } from '../shared/NameGate';
 import { getDeviceId, setPlayerName, usePlayerName } from '../shared/player';
 import { findClue } from './clueSets';
 import {
-  COUNTDOWN_MS, DECIDING_MS, LOCKOUT_MS, buzzKey, eligible, formatMora, formatReaction, join, leave, markDeciding,
-  recordLate, rename, settle, timerMs,
+  COUNTDOWN_MS, DECIDING_MS, LOCKOUT_MS, barred, buzzKey, chooseTeam, colorOf, eligible, formatMora, formatReaction, join,
+  leave, markDeciding, recordLate, rename, scoreOf, settle, teamOf, timerMs,
   type Contestant, type JeopardyGame,
 } from './rules';
 import { sendBuzz } from './buzzApi';
@@ -69,16 +69,19 @@ export function PlayPage() {
       </div>
     );
 
+  const myTeam = teamOf(game, me.deviceId);
+  const needsTeam = game.teamsOn && !myTeam;
+
   return (
-    <div className="jp-page" style={{ '--c': me.color } as CSSProperties}>
+    <div className="jp-page" style={{ '--c': colorOf(game, me) } as CSSProperties}>
       <header className="jp-topbar">
         <span className="jp-title">Genshin Jeopardy</span>
         {storage === 'this-browser' && <span className="jp-warn">Server store not set up: nobody else can see this game</span>}
         <SoundHint />
         <button className="ghost jp-mute" onClick={toggle} title="Music and sound effects on this PC">{muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
         <span className="jp-topbar-me">
-          <span className="jp-me-name">{me.name}</span>
-          <img src={MORA_ICON} alt="" /> {formatMora(me.score)}
+          <span className="jp-me-name">{me.name}{myTeam && <span className="jp-me-team"> · {myTeam.name}</span>}</span>
+          <img src={MORA_ICON} alt="" /> {formatMora(scoreOf(game, me))}
         </span>
       </header>
       <div className="jp-body">
@@ -94,7 +97,14 @@ export function PlayPage() {
           )}
         </StageArea>
         <aside className="jp-panel">
-          {game.started ? <Buzzer game={game} me={me} act={act} /> : <LobbyPanel me={me} act={act} />}
+          {!game.started ? (
+            <LobbyPanel game={game} me={me} act={act} />
+          ) : needsTeam ? (
+            <TeamPicker game={game} me={me} act={act} title="Pick a Team to play" />
+          ) : (
+            <Buzzer game={game} me={me} act={act} />
+          )}
+          {game.started && <PenaltyNote game={game} />}
           {game.current && <ReactionTimes game={game} clue={game.current} />}
           <ScoreList game={game} me={me.deviceId} />
         </aside>
@@ -132,7 +142,37 @@ function LobbyStage({ game }: { game: JeopardyGame }) {
   );
 }
 
-function LobbyPanel({ me, act }: { me: Contestant; act: Act }) {
+/** Tells Contestants what a wrong Response costs, when it costs anything. */
+function PenaltyNote({ game }: { game: JeopardyGame }) {
+  if (game.penalty === 'off') return null;
+  return <p className="jp-penalty-note">Wrong Responses lose {game.penalty === 'half' ? 'half the Value' : 'the Value'}</p>;
+}
+
+/** Lets a Contestant choose their Team: in the Lobby, or once if they joined after the game began. */
+function TeamPicker({ game, me, act, title }: { game: JeopardyGame; me: Contestant; act: Act; title: string }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section className="jp-team-picker">
+      <h2>{title}</h2>
+      <div className="jp-team-choices">
+        {game.teams.map((t) => (
+          <button
+            key={t.id}
+            className={me.teamId === t.id ? 'jp-team-choice jp-chosen' : 'jp-team-choice'}
+            style={{ '--c': t.color } as CSSProperties}
+            aria-pressed={me.teamId === t.id}
+            onClick={() => act((g) => chooseTeam(g, me.deviceId, t.id)).then(setError)}
+          >
+            {t.name}
+          </button>
+        ))}
+      </div>
+      {error && <p className="jp-warn">{error}</p>}
+    </section>
+  );
+}
+
+function LobbyPanel({ game, me, act }: { game: JeopardyGame; me: Contestant; act: Act }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(me.name);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +207,7 @@ function LobbyPanel({ me, act }: { me: Contestant; act: Act }) {
         </div>
       )}
       {error && <p className="jp-warn">{error}</p>}
+      {game.teamsOn && <TeamPicker game={game} me={me} act={act} title={teamOf(game, me.deviceId) ? 'Your Team' : 'Pick a Team'} />}
     </section>
   );
 }
@@ -202,7 +243,8 @@ function Buzzer({ game, me, act }: { game: JeopardyGame; me: Contestant; act: Ac
   const serverBuzz = clue?.buzzes.find((b) => b.deviceId === me.deviceId);
   const myBuzz = mine?.key === key && !mine.error ? mine : null;
   const reaction = serverBuzz?.reactionMs ?? myBuzz?.reactionMs;
-  const wrong = !!clue?.wrong.includes(me.deviceId);
+  // Barred: they (or a teammate) responded wrongly to this Clue.
+  const wrong = !!clue && barred(game, me.deviceId);
   const canPress = live && !wrong && reaction === undefined;
 
   // Pressing reads the latest state through a ref, so a key press between renders still sees it.
@@ -260,11 +302,12 @@ function Buzzer({ game, me, act }: { game: JeopardyGame; me: Contestant; act: Ac
   const responder = clue?.stage === 'answering' ? byId(game, clue.responder) : undefined;
   let label: string;
   let kind: string;
-  if (!clue) [label, kind] = ['Waiting for the Host to pick a Clue', 'idle'];
+  if (game.showFinal) [label, kind] = ['Final Scores', 'idle'];
+  else if (!clue) [label, kind] = ['Waiting for the Host to pick a Clue', 'idle'];
   else if (clue.stage === 'reading') [label, kind] = ['Get ready…', 'idle'];
   else if (clue.stage === 'revealed')
     [label, kind] = clue.correctBy === me.deviceId ? [`Correct! +${formatMora(clue.value)}`, 'done'] : ['Next Clue soon', 'idle'];
-  else if (wrong) [label, kind] = ['Already answered', 'idle'];
+  else if (wrong) [label, kind] = [clue.wrong.includes(me.deviceId) ? 'Already answered' : 'Your Team answered', 'idle'];
   else if (responder?.deviceId === me.deviceId) [label, kind] = ['Answer now!', 'answering'];
   else if (reaction !== undefined) [label, kind] = [clue.stage === 'deciding' ? 'Buzzed! Deciding…' : 'Buzzed', 'buzzed'];
   else if (locked) [label, kind] = ['Too early!', 'locked'];

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSharedDoc } from '../shared/sharedDoc';
 import { SETTINGS_DOC, newSettings, setDocName, type ClueSet, type Settings } from './clueSets';
-import { newJeopardyGame, type JeopardyGame } from './rules';
+import { newJeopardyGame, withDefaults, type JeopardyGame } from './rules';
 
 /** The live game, shared by the Host and every Contestant. Polled quickly so Buzzes feel live. */
 export function useJeopardyGame(pollMs = 400) {
@@ -11,10 +11,11 @@ export function useJeopardyGame(pollMs = 400) {
   }, [loaded, doc, update]);
   const act = useCallback(
     (rule: (game: JeopardyGame, now: number) => JeopardyGame | string) =>
-      update((d, now) => (d ? rule(d, now) : 'No game yet.')),
+      update((d, now) => (d ? rule(withDefaults(d), now) : 'No game yet.')),
     [update],
   );
-  return { game: doc, storage, act };
+  const game = useMemo(() => doc && withDefaults(doc), [doc]);
+  return { game, storage, act };
 }
 
 export type Act = ReturnType<typeof useJeopardyGame>['act'];

@@ -238,3 +238,25 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 .jp-set-actions button { font-size: 0.75rem; padding: 0.15em 0.7em; }
 .jp-editor-top { display: flex; align-items: center; gap: 1rem; }
 .jp-editor-top nav { display: flex; gap: 0.4rem; }
+
+/* ---------- Teams and the Wrong Response Penalty ---------- */
+.jp-me-team { color: var(--ink-dim); font-size: 0.8em; }
+.jp-penalty-note { margin: 0; text-align: center; font-size: 0.85rem; color: #ffb4a8; border: 1px solid #ff6b5a66; border-radius: 999px; padding: 0.2em 0.8em; justify-self: center; align-self: center; }
+.jp-toggle { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.jp-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--gold); }
+.jp-team-manager { display: grid; gap: 0.4rem; }
+.jp-team-name-field { display: flex; align-items: center; gap: 0.5rem; }
+.jp-team-name-field input { flex: 1; min-width: 0; font: inherit; padding: 0.3em 0.6em; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: #0004; color: var(--c); }
+.jp-team-picker { display: grid; gap: 0.5rem; }
+.jp-team-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.jp-team-choice { background: transparent; color: var(--c); border: 2px solid var(--c); font-weight: bold; }
+.jp-team-choice.jp-chosen { background: var(--c); color: #111; }
+.jp-teamlist { display: grid; gap: 0.6rem; }
+.jp-team { border-left: 4px solid var(--c); border-radius: 10px; padding-left: 0.3rem; }
+.jp-team-head .jp-score-name { font-size: 1.7rem; }
+.jp-scorelist li.jp-member { padding: 0.2rem 0.7rem 0.2rem 1.6rem; background: transparent; }
+.jp-member .jp-score-name { font-family: inherit; font-size: 0.95rem; letter-spacing: 0; font-weight: bold; }
+.jp-member .jp-score-adjust { margin-left: auto; }
+.jp-unassigned { --c: var(--ink-dim); }
+.jp-move { font: inherit; font-size: 0.75rem; padding: 0.1em 0.3em; border-radius: 6px; background: #0006; color: var(--ink); border: 1px solid #ffffff33; }
+.jp-step-members { font-family: Georgia, serif; font-size: 0.95rem; color: #fff; text-shadow: 1px 2px 0 #0009; }

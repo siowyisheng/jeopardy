@@ -3,6 +3,7 @@ import {
   COUNTDOWN_MS, DECIDING_MS, MAX_CONTESTANTS, TIME_UP_GRACE_MS, adjustScore, begin, buzzKey, chooseClueSet, formatMora,
   formatReaction, join, judgeCorrect, judgeWrong, leave, markDeciding, newJeopardyGame, pickClue, recordLate, removeContestant,
   rename, reopenClue, setTimerSeconds, settle, start, timeUp, timerMs, undoJudgement, type JeopardyGame, type ServerBuzz,
+  addTeam, adjustTeamScore, barred, chooseTeam, colorOf, deleteTeam, moveToTeam, renameTeam, scoreOf, setPenalty, setTeamsOn,
 } from './rules';
 import { addClueSetEntry, deleteClueSet, hasRound2, newClueSet, newSettings, renameClueSet } from './clueSets';
 
@@ -178,6 +179,134 @@ describe('judging', () => {
   it('re-opens a played Clue', () => {
     const g = ok(pickClue(begun('a'), '1-1-1', 2));
     expect(ok(reopenClue({ ...g, current: null }, '1-1-1')).used).toEqual([]);
+  });
+});
+
+describe('the Wrong Response Penalty', () => {
+  const wrongOn = (penalty: 'off' | 'half' | 'full', value = 3) => {
+    let g = ok(setPenalty(begun('a', 'b'), penalty));
+    g = ok(start(ok(pickClue(g, '1-0-2', value)), 1000));
+    g = ok(settle(g, 1, [bz('a', 100, 3200)], 9000));
+    return ok(judgeWrong(g, 9500));
+  };
+
+  it('costs nothing when off, half or the full Value when on', () => {
+    expect(score(wrongOn('off'), 'a')).toBe(0);
+    expect(score(wrongOn('half'), 'a')).toBe(-1.5);
+    expect(score(wrongOn('full'), 'a')).toBe(-3);
+    expect(formatMora(-1.5)).toBe('−1.5M');
+  });
+
+  it('is undone with the judgement', () => {
+    expect(score(ok(undoJudgement(wrongOn('full'))), 'a')).toBe(0);
+  });
+
+  it('only changes between Clues', () => {
+    expect(setPenalty(opened(), 'full')).toMatch(/between/);
+    expect(ok(setPenalty(begun('a'), 'half')).penalty).toBe('half');
+  });
+});
+
+describe('Teams', () => {
+  /** Ying and Hu Tao on Mondstadt, Kaeya on Liyue, game begun. */
+  const teamGame = () => {
+    let g = ok(setTeamsOn(lobby('ying', 'hu', 'kaeya'), true));
+    const [m, l] = g.teams;
+    g = ok(chooseTeam(g, 'ying', m.id));
+    g = ok(chooseTeam(g, 'hu', m.id));
+    g = ok(chooseTeam(g, 'kaeya', l.id));
+    return { g: ok(begin(ok(chooseClueSet(g, 'set1')))), m: m.id, l: l.id };
+  };
+  const teamScore = (g: JeopardyGame, id: string) => g.teams.find((t) => t.id === id)!.score;
+
+  it('starts with Mondstadt and Liyue, and adds Teams up to 9', () => {
+    let g = ok(setTeamsOn(lobby('a'), true));
+    expect(g.teams.map((t) => t.name)).toEqual(['Mondstadt', 'Liyue']);
+    for (let i = 0; i < 7; i++) g = ok(addTeam(g));
+    expect(g.teams.at(-1)?.name).toBe("Khaenri'ah");
+    expect(new Set(g.teams.map((t) => t.color)).size).toBe(9);
+    expect(addTeam(g)).toMatch(/At most 9/);
+  });
+
+  it('needs everyone on a Team to begin', () => {
+    const g = ok(chooseClueSet(ok(setTeamsOn(lobby('a', 'b'), true)), 'set1'));
+    expect(begin(ok(chooseTeam(g, 'a', g.teams[0].id)))).toMatch(/Team first/);
+  });
+
+  it('turns on and off only in the Lobby, keeping the Teams', () => {
+    const { g } = teamGame();
+    expect(setTeamsOn(g, false)).toMatch(/Lobby/);
+    const off = ok(setTeamsOn(ok(setTeamsOn(lobby('a'), true)), false));
+    expect(off.teams).toHaveLength(2);
+    expect(ok(setTeamsOn(off, true)).teams).toHaveLength(2);
+  });
+
+  it('scores the Team, in its color', () => {
+    let { g, m } = teamGame();
+    g = ok(start(ok(pickClue(g, '1-0-2', 3)), 1000));
+    g = ok(settle(g, 1, [bz('hu', 150, 3400)], 9000));
+    g = ok(judgeCorrect(g));
+    expect(teamScore(g, m)).toBe(3);
+    expect(scoreOf(g, g.contestants[0])).toBe(3);
+    expect(score(g, 'hu')).toBe(0);
+    expect(colorOf(g, g.contestants[0])).toBe(g.teams[0].color);
+  });
+
+  it('lets the fastest teammate respond, and bars the whole Team after a wrong Response', () => {
+    let { g, m, l } = teamGame();
+    g = ok(setPenalty(g, 'full'));
+    g = ok(start(ok(pickClue(g, '1-0-2', 3)), 1000));
+    g = ok(settle(g, 1, [bz('ying', 300, 3400), bz('hu', 120, 3500), bz('kaeya', 200, 3450)], 3600));
+    expect(g.current?.responder).toBe('hu');
+    g = ok(judgeWrong(g, 4000));
+    expect(teamScore(g, m)).toBe(-3);
+    expect(barred(g, 'ying')).toBe(true);
+    expect(barred(g, 'kaeya')).toBe(false);
+    // Only Kaeya may Buzz now, so a Buzz from Kaeya decides at once.
+    g = ok(settle(g, 2, [bz('ying', 50, 6100), bz('kaeya', 400, 6200)], 6300));
+    expect(g.current?.responder).toBe('kaeya');
+    g = ok(judgeWrong(g, 7000));
+    expect(g.current?.stage).toBe('revealed');
+    expect(teamScore(g, l)).toBe(-3);
+  });
+
+  it('lets the Host move anyone any time; the Score stays with the Team', () => {
+    let { g, m, l } = teamGame();
+    g = ok(adjustTeamScore(g, m, 5));
+    expect(chooseTeam(g, 'ying', l)).toMatch(/Host/);
+    g = ok(moveToTeam(g, 'ying', l));
+    expect(teamScore(g, m)).toBe(5);
+    expect(teamScore(g, l)).toBe(0);
+  });
+
+  it('makes a late joiner pick a Team before they can Buzz', () => {
+    let { g, l } = teamGame();
+    g = ok(join(g, 'late', 'Late'));
+    g = ok(pickClue(g, '1-0-0', 1));
+    expect(barred(g, 'late')).toBe(true);
+    g = ok(chooseTeam(g, 'late', l));
+    expect(barred(g, 'late')).toBe(false);
+  });
+
+  it('keeps an emptied Team and its Score until the Host deletes it', () => {
+    let { g, l } = teamGame();
+    g = ok(adjustTeamScore(g, l, 4));
+    expect(deleteTeam(g, l)).toMatch(/Move everyone/);
+    g = ok(removeContestant(g, 'kaeya', 0));
+    expect(teamScore(g, l)).toBe(4);
+    expect(ok(deleteTeam(g, l)).teams).toHaveLength(1);
+    const renamed = ok(renameTeam(g, l, 'Liyue Qixing'));
+    expect(renamed.teams[1].name).toBe('Liyue Qixing');
+    expect(ok(addTeam(renamed)).teams[2].name).toBe('Inazuma');
+  });
+
+  it('keeps Teams and settings in a New Game, with Scores at 0', () => {
+    let { g, m } = teamGame();
+    g = ok(setPenalty(ok(adjustTeamScore(g, m, 6)), 'half'));
+    const fresh = newJeopardyGame(g);
+    expect(fresh).toMatchObject({ started: false, teamsOn: true, penalty: 'half' });
+    expect(fresh.teams.map((t) => t.score)).toEqual([0, 0]);
+    expect(fresh.contestants[0].teamId).toBe(m);
   });
 });
 

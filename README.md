@@ -6,8 +6,8 @@ Adapted from the Genshin Jeopardy Activity in siowyisheng/big-meet-2026.
 
 | Path | Who | What |
 | --- | --- | --- |
-| `/` | Contestants | The link to send. Enter a name and wait in the Lobby (change your name or leave there). See the Clue Board and each Clue on your own screen; buzz by clicking the buzzer or pressing **Space** |
-| `/host` | Host | Behind the Host passcode. In the Lobby, choose a Clue Set (each shows its first Clue) and click Begin game. Then pick Clues, **Start** (Space), judge **Correct** (C) or **Wrong** (W), back to the board (Esc, or Space once the Response shows). The Response shows on your screen only; 👁 hides it for screen sharing. Undo, Buzz Timer, New Game; ± and × beside each Score |
+| `/` | Contestants | The link to send. Enter a name and wait in the Lobby (change your name, pick your Team, or leave there). See the Clue Board and each Clue on your own screen; buzz by clicking the buzzer or pressing **Space** |
+| `/host` | Host | Behind the Host passcode. In the Lobby, choose a Clue Set (each shows its first Clue), optionally turn on **Play in Teams**, and click Begin game. Then pick Clues, **Start** (Space), judge **Correct** (C) or **Wrong** (W), back to the board (Esc, or Space once the Correct Response shows). The Correct Response shows on your screen only; 👁 hides it for screen sharing. Undo, Buzz Timer, Wrong Response Penalty, New Game; ±, Team and × beside each Score |
 | `/author` | Host | Behind the same passcode. Make, duplicate, rename and delete Clue Sets and write their Clues (text, image or audio) and Responses. Leave Round 2 empty for a one-Round game. The Jingle and the passcode are set here too |
 
 ## How buzzing works
@@ -18,7 +18,12 @@ Adapted from the Genshin Jeopardy Activity in siowyisheng/big-meet-2026.
 4. **Deciding**: Buzzes are collected for 0.75s after the first one arrives (or until everyone who may Buzz has). Then the lowest Reaction Time responds; an exact tie goes to whoever arrived first.
 5. Everyone sees every Reaction Time. After a Wrong Response, the others get a fresh countdown.
 
-The Buzz Timer (5/10/15/30s) counts from 0; the Responder always has 5 seconds. Sounds and audio Clues play on each PC (🔊 toggles the Jingle and effects).
+The Buzz Timer (5/10/15/30s) counts from 0; the Responder always has 5 seconds.
+
+## Penalty and Teams
+
+- **Wrong Response Penalty** (Host top bar, between Clues): Free, −½ Value or −Value. Contestants see which is on. Scores can go below zero, and half of an odd Value is a half-million.
+- **Teams** (Lobby): the Host turns on Play in Teams, then renames, adds (up to 9) or deletes empty Teams; Contestants pick one, and the Host can move anyone at any time. Teammates share a color and a Score. Everyone buzzes for themselves; the fastest teammate answers alone, and a wrong Response bars the whole Team from that Clue. Late joiners pick a Team before they can buzz. New Game keeps the Teams and settings, with Scores at 0. Sounds and audio Clues play on each PC (🔊 toggles the Jingle and effects).
 
 ## Develop
 
@@ -45,7 +50,7 @@ npm test
 
 ## Editing
 
-- Rules (Countdown, Deciding, Lockout, judging, Lobby): `src/game/rules.ts`, with tests in `src/game/rules.test.ts`.
+- Rules (Countdown, Deciding, Lockout, judging, Penalty, Teams, Lobby): `src/game/rules.ts`, with tests in `src/game/rules.test.ts`.
 - The buzzer: `src/game/PlayPage.tsx`. Buzzes are stored apart from the game by `api/buzz.ts`.
 - Clue Sets: `src/game/clueSets.ts`.
 - Art: `public/art/`. Genshin Impact characters and art belong to HoYoverse. Fan use only.
