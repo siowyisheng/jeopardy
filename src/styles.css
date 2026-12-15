@@ -1,0 +1,25 @@
+:root {
+  --ink: #ece5d8;
+  --ink-dim: #a9a293;
+  --gold: #d3bc8e;
+  --night: #1b1d2a;
+  --night-2: #262a3d;
+  font-family: 'Georgia', 'Times New Roman', serif;
+  color: var(--ink);
+  background: radial-gradient(ellipse at top, #2e3350 0%, var(--night) 70%);
+  min-height: 100%;
+}
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+a { color: var(--gold); }
+button {
+  font: inherit;
+  color: var(--night);
+  background: var(--gold);
+  border: none;
+  border-radius: 999px;
+  padding: 0.4em 1.1em;
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.1); }
+button.ghost { background: transparent; color: var(--gold); border: 1px solid var(--gold); }

@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import {
+  COUNTDOWN_MS, DECIDING_MS, MAX_CONTESTANTS, TIME_UP_GRACE_MS, adjustScore, begin, buzzKey, chooseClueSet, formatMora,
+  formatReaction, join, judgeCorrect, judgeWrong, leave, markDeciding, newJeopardyGame, pickClue, recordLate, removeContestant,
+  rename, reopenClue, setTimerSeconds, settle, start, timeUp, timerMs, undoJudgement, type JeopardyGame, type ServerBuzz,
+} from './rules';
+import { addClueSetEntry, deleteClueSet, hasRound2, newClueSet, newSettings, renameClueSet } from './clueSets';
+
+function ok(result: JeopardyGame | string): JeopardyGame {
+  if (typeof result === 'string') throw new Error(`Refused: ${result}`);
+  return result;
+}
+
+function lobby(...names: string[]) {
+  let g = newJeopardyGame();
+  for (const n of names) g = ok(join(g, n, n));
+  return g;
+}
+
+const begun = (...names: string[]) => ok(begin(ok(chooseClueSet(lobby(...names), 'set1'))));
+const score = (g: JeopardyGame, id: string) => g.contestants.find((c) => c.deviceId === id)!.score;
+/** A Clue worth 3M with the Countdown started at t=1000. */
+const opened = (...names: string[]) => ok(start(ok(pickClue(begun(...(names.length ? names : ['a', 'b', 'c'])), '1-0-2', 3)), 1000));
+
+describe('the Lobby', () => {
+  it('gives each Contestant a different color and refuses a second join', () => {
+    const g = lobby('a', 'b', 'c');
+    expect(new Set(g.contestants.map((c) => c.color)).size).toBe(3);
+    expect(join(g, 'a', 'a')).toMatch(/Already/);
+  });
+
+  it('lets Contestants rename and leave only before the game begins', () => {
+    let g = lobby('a', 'b');
+    g = ok(rename(g, 'a', 'Ayaka'));
+    expect(g.contestants[0].name).toBe('Ayaka');
+    g = ok(leave(g, 'b'));
+    expect(g.contestants.map((c) => c.deviceId)).toEqual(['a']);
+    g = ok(begin(ok(chooseClueSet(g, 'set1'))));
+    expect(rename(g, 'a', 'Nope')).toMatch(/Lobby/);
+    expect(leave(g, 'a')).toMatch(/Lobby/);
+  });
+
+  it(`turns away a Contestant beyond ${MAX_CONTESTANTS}`, () => {
+    const g = lobby(...Array.from({ length: MAX_CONTESTANTS }, (_, i) => `p${i}`));
+    expect(join(g, 'late', 'Late')).toBe('The game is full.');
+  });
+
+  it('needs a Clue Set and a Contestant to begin, and fixes the Clue Set after', () => {
+    expect(begin(lobby('a'))).toMatch(/Clue Set/);
+    expect(begin(ok(chooseClueSet(lobby(), 'set1')))).toMatch(/Contestant/);
+    const g = begun('a');
+    expect(chooseClueSet(g, 'set2')).toMatch(/New Game/);
+    const fresh = newJeopardyGame(ok(adjustScore(g, 'a', 5)));
+    expect(fresh).toMatchObject({ started: false, clueSetId: 'set1' });
+    expect(score(fresh, 'a')).toBe(0);
+  });
+
+  it('removes a Contestant for good: they must join again, at 0', () => {
+    let g = ok(adjustScore(begun('a', 'b'), 'b', 4));
+    g = ok(removeContestant(g, 'b', 0));
+    expect(g.contestants.map((c) => c.deviceId)).toEqual(['a']);
+    expect(g.removed).toEqual(['b']);
+    g = ok(join(g, 'b', 'b'));
+    expect(g.removed).toEqual([]);
+    expect(score(g, 'b')).toBe(0);
+  });
+});
+
+/** A Buzz as the server would list it: who, their Reaction Time, and when it arrived. */
+const bz = (deviceId: string, reactionMs: number, at: number): ServerBuzz => ({ deviceId, reactionMs, at });
+
+describe('buzzing by Reaction Time', () => {
+  it('shows Deciding from the first arrival', () => {
+    const g = ok(markDeciding(opened(), 1, 3400));
+    expect(g.current).toMatchObject({ stage: 'deciding', decideAt: 3400 + DECIDING_MS });
+    expect(markDeciding(g, 1, 3500)).toMatch(/Not open/);
+  });
+
+  it('picks the lowest Reaction Time, not the first Buzz to arrive', () => {
+    const g = ok(settle(opened(), 1, [bz('b', 240, 3400), bz('a', 180, 3700)], 3400 + DECIDING_MS));
+    expect(g.current).toMatchObject({ stage: 'answering', responder: 'a', pickedAt: 3400 + DECIDING_MS });
+    expect(g.current?.buzzes).toEqual([{ deviceId: 'b', reactionMs: 240 }, { deviceId: 'a', reactionMs: 180 }]);
+  });
+
+  it('refuses to settle before Deciding ends, unless everyone who may Buzz has', () => {
+    expect(settle(opened(), 1, [bz('b', 240, 3400)], 3400 + DECIDING_MS - 1)).toMatch(/Still/);
+    const all = [bz('a', 300, 3400), bz('b', 200, 3450), bz('c', 250, 3460)];
+    expect(ok(settle(opened(), 1, all, 3500)).current).toMatchObject({ stage: 'answering', responder: 'b', pickedAt: 3500 });
+  });
+
+  it('breaks an exact tie by who reached the server first', () => {
+    const g = ok(settle(opened('a', 'b'), 1, [bz('b', 200, 3400), bz('a', 200, 3450)], 9000));
+    expect(g.current?.responder).toBe('b');
+  });
+
+  it('counts a Buzz arriving after Deciding as late: shown, but it never responds', () => {
+    const g = ok(settle(opened(), 1, [bz('b', 400, 3400), bz('a', 100, 3400 + DECIDING_MS + 1)], 9000));
+    expect(g.current).toMatchObject({ responder: 'b' });
+    expect(g.current?.buzzes[1]).toEqual({ deviceId: 'a', reactionMs: 100, late: true });
+    const later = ok(recordLate(g, 1, bz('c', 50, 5000)));
+    expect(later.current?.buzzes[2]).toEqual({ deviceId: 'c', reactionMs: 50, late: true });
+    expect(recordLate(later, 1, bz('c', 50, 5000))).toMatch(/Already/);
+  });
+
+  it('ignores Buzzes from the wrong, the removed, twice, or outside the Buzz Timer', () => {
+    let g = ok(judgeWrong(ok(settle(opened(), 1, [bz('a', 100, 3400)], 9000)), 10_000));
+    g = ok(removeContestant(g, 'c', 10_000));
+    const list = [bz('a', 50, 12_100), bz('c', 60, 12_110), bz('b', -1, 12_120), bz('b', timerMs(g) + 1, 12_130)];
+    expect(settle(g, 2, list, 99_999)).toBe('No Buzzes yet.');
+    expect(settle(g, 1, [bz('b', 100, 12_100)], 99_999)).toMatch(/Not deciding/);
+    expect(ok(settle(g, 2, [bz('b', 100, 12_100), bz('b', 90, 12_200)], 99_999)).current?.buzzes).toEqual([{ deviceId: 'b', reactionMs: 100 }]);
+  });
+
+  it('names a separate list of Buzzes for every Countdown', () => {
+    const g = opened();
+    expect(buzzKey(g)).toBe(`${g.id}-1-0-2-1`);
+    expect(buzzKey(ok(judgeWrong(ok(settle(g, 1, [bz('a', 1, 3400)], 9000)), 9500)))).toBe(`${g.id}-1-0-2-2`);
+  });
+
+  it('ends an unanswered Clue only after every Contestant’s Buzz Timer must be over', () => {
+    const g = opened();
+    const end = 1000 + COUNTDOWN_MS + timerMs(g) + TIME_UP_GRACE_MS;
+    expect(timeUp(g, 1, end - 1)).toMatch(/still time/);
+    expect(ok(timeUp(g, 1, end)).current?.stage).toBe('revealed');
+    expect(timeUp(g, 0, end)).toMatch(/Not running/);
+  });
+
+  it('only changes the Buzz Timer between Clues', () => {
+    expect(ok(setTimerSeconds(begun('a'), 30)).timerSeconds).toBe(30);
+    expect(setTimerSeconds(opened(), 30)).toMatch(/between/);
+    expect(setTimerSeconds(begun('a'), 7)).toMatch(/Pick/);
+  });
+});
+
+describe('judging', () => {
+  const answering = () => ok(settle(opened(), 1, [bz('b', 150, 3400), bz('a', 220, 3500)], 9999));
+
+  it('adds the Value on Correct and shows the Response', () => {
+    const g = ok(judgeCorrect(answering()));
+    expect(score(g, 'b')).toBe(3);
+    expect(g.current).toMatchObject({ stage: 'revealed', correctBy: 'b' });
+  });
+
+  it('costs nothing on Wrong and runs a fresh Countdown for the others', () => {
+    let g = ok(judgeWrong(answering(), 12_000));
+    expect(score(g, 'b')).toBe(0);
+    expect(g.current).toMatchObject({ stage: 'open', window: 2, openedAt: 12_000, wrong: ['b'], buzzes: [] });
+    g = ok(settle(g, 2, [bz('b', 10, 14_000), bz('a', 100, 14_100), bz('c', 300, 14_200)], 14_300));
+    expect(g.current).toMatchObject({ stage: 'answering', responder: 'a' });
+    expect(g.current?.buzzes.map((x) => x.deviceId)).toEqual(['a', 'c']);
+  });
+
+  it('shows the Response once everyone has answered wrongly', () => {
+    let g = ok(settle(opened('a'), 1, [bz('a', 100, 3200)], 3300));
+    g = ok(judgeWrong(g, 4000));
+    expect(g.current?.stage).toBe('revealed');
+  });
+
+  it('undoes the last judgement but keeps removals', () => {
+    let g = ok(judgeCorrect(answering()));
+    g = ok(removeContestant(g, 'c', 0));
+    g = ok(undoJudgement(g));
+    expect(score(g, 'b')).toBe(0);
+    expect(g.current?.stage).toBe('answering');
+    expect(g.contestants.map((c) => c.deviceId)).toEqual(['a', 'b']);
+  });
+
+  it('removing everyone who Buzzed during Deciding goes back to waiting', () => {
+    const g = ok(removeContestant(ok(markDeciding(opened(), 1, 3400)), 'a', 3500));
+    expect(ok(settle(g, 1, [bz('a', 100, 3400)], 9000)).current).toMatchObject({ stage: 'open' });
+  });
+
+  it('removing the Responder moves on as if they answered wrongly', () => {
+    const g = ok(removeContestant(answering(), 'b', 20_000));
+    expect(g.current).toMatchObject({ stage: 'open', window: 2, wrong: [], openedAt: 20_000 });
+  });
+
+  it('re-opens a played Clue', () => {
+    const g = ok(pickClue(begun('a'), '1-1-1', 2));
+    expect(ok(reopenClue({ ...g, current: null }, '1-1-1')).used).toEqual([]);
+  });
+});
+
+describe('Clue Sets', () => {
+  it('adds, renames and deletes entries, but not the one being played', () => {
+    let s = newSettings();
+    s = addClueSetEntry(s, { id: 'x', name: ' Big Meet ' }) as typeof s;
+    expect(s.clueSets).toEqual([{ id: 'x', name: 'Big Meet' }]);
+    s = renameClueSet(s, 'x', 'Big Meet 2026') as typeof s;
+    expect(s.clueSets[0].name).toBe('Big Meet 2026');
+    expect(deleteClueSet(s, 'x', 'x')).toMatch(/being played/);
+    expect((deleteClueSet(s, 'x', null) as typeof s).clueSets).toEqual([]);
+  });
+
+  it('treats an empty Round 2 as a one-Round game', () => {
+    const set = newClueSet();
+    expect(hasRound2(set)).toBe(false);
+    set.rounds[2][0].clues[0].text = 'A Clue';
+    expect(hasRound2(set)).toBe(true);
+  });
+});
+
+describe('display', () => {
+  it('formats Mora and Reaction Times', () => {
+    expect(formatMora(-2)).toBe('−2M');
+    expect(formatReaction(183)).toBe('0.183s');
+  });
+});

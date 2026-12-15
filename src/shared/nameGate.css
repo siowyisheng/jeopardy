@@ -1,0 +1,5 @@
+.name-gate { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1.5rem; text-align: center; }
+.name-gate label { display: grid; gap: 0.4rem; width: 100%; max-width: 300px; text-align: left; }
+.name-gate input { font: inherit; padding: 0.6em 0.8em; border-radius: 10px; border: 1px solid #d3bc8e88; background: #0004; color: var(--ink); width: 100%; }
+.name-gate-hint { margin: 0; font-size: 0.85rem; color: var(--ink-dim); }
+.name-gate button { font-size: 1.1rem; padding: 0.6em 1.6em; }
