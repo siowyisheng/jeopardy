@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   COUNTDOWN_MS, DECIDING_MS, MAX_CONTESTANTS, TIME_UP_GRACE_MS, adjustScore, begin, buzzKey, chooseClueSet, formatMora,
   formatReaction, join, judgeCorrect, judgeWrong, leave, markDeciding, newJeopardyGame, pickClue, recordLate, removeContestant,
-  rename, reopenClue, setTimerSeconds, settle, start, timeUp, timerMs, undoJudgement, type JeopardyGame, type ServerBuzz,
+  rename, reopenClue, setTimerSeconds, AFTER_WRONG_MS, buzzWindowMs, settle, start, timeUp, timerMs, undoJudgement, type JeopardyGame, type ServerBuzz,
   addTeam, adjustTeamScore, barred, chooseTeam, colorOf, deleteTeam, moveToTeam, renameTeam, scoreOf, setPenalty, setTeamsOn,
 } from './rules';
 import { addClueSetEntry, deleteClueSet, hasRound2, newClueSet, newSettings, renameClueSet } from './clueSets';
@@ -149,6 +149,23 @@ describe('judging', () => {
     g = ok(settle(g, 2, [bz('b', 10, 14_000), bz('a', 100, 14_100), bz('c', 300, 14_200)], 14_300));
     expect(g.current).toMatchObject({ stage: 'answering', responder: 'a' });
     expect(g.current?.buzzes.map((x) => x.deviceId)).toEqual(['a', 'c']);
+  });
+
+  it('gives 5s to Buzz after any wrong Response, whatever the Buzz Timer; Undo brings the Buzz Timer back', () => {
+    const slow = ok(settle({ ...opened(), timerSeconds: 30 }, 1, [bz('b', 150, 3400), bz('a', 220, 3500)], 9999));
+    expect(buzzWindowMs(slow)).toBe(30_000);
+    let g = ok(judgeWrong(slow, 12_000));
+    expect(buzzWindowMs(g)).toBe(AFTER_WRONG_MS);
+    const end = 12_000 + COUNTDOWN_MS + AFTER_WRONG_MS + TIME_UP_GRACE_MS;
+    expect(timeUp(g, 2, end - 1)).toMatch(/still time/);
+    expect(ok(timeUp(g, 2, end)).current?.stage).toBe('revealed');
+    // A Reaction Time past 5s doesn't count on this Countdown.
+    expect(settle(g, 2, [bz('a', AFTER_WRONG_MS + 1, 14_100)], 14_200)).toMatch(/No Buzzes/);
+    g = ok(settle(g, 2, [bz('a', 100, 14_100)], 15_000));
+    expect(g.current?.responder).toBe('a');
+    g = ok(judgeWrong(g, 16_000));
+    expect(buzzWindowMs(g)).toBe(AFTER_WRONG_MS);
+    expect(buzzWindowMs(ok(undoJudgement(ok(judgeWrong(slow, 12_000)))))).toBe(30_000);
   });
 
   it('shows the Response once everyone has answered wrongly', () => {

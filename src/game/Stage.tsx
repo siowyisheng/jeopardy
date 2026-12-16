@@ -102,7 +102,15 @@ export function ClueView({ game, clue, clueSet, children }: {
         ) : found.clue.kind === 'text' ? (
           <p className="jp-clue-text">{found.clue.text}</p>
         ) : found.clue.kind === 'image' ? (
-          <img className="jp-clue-img" src={found.clue.mediaUrl} alt="" />
+          <div className="jp-clue-pair">
+            <img className="jp-clue-img" src={found.clue.mediaUrl} alt="" />
+            {found.clue.text.trim() && <p className="jp-clue-text jp-clue-caption">{found.clue.text}</p>}
+          </div>
+        ) : found.clue.text.trim() ? (
+          <div className="jp-clue-pair">
+            <AudioClue url={found.clue.mediaUrl} plays={clue.audioPlays} small />
+            <p className="jp-clue-text">{found.clue.text}</p>
+          </div>
         ) : (
           <AudioClue url={found.clue.mediaUrl} plays={clue.audioPlays} />
         )}
@@ -114,7 +122,7 @@ export function ClueView({ game, clue, clueSet, children }: {
 }
 
 /** Plays an audio Clue on this PC each time the Host plays it for everyone. */
-function AudioClue({ url, plays }: { url: string; plays: number }) {
+function AudioClue({ url, plays, small }: { url: string; plays: number; small?: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [blocked, setBlocked] = useState(false);
   const play = () => {
@@ -125,7 +133,7 @@ function AudioClue({ url, plays }: { url: string; plays: number }) {
   };
   useEffect(play, [url, plays]);
   return (
-    <div className="jp-audio">
+    <div className={small ? 'jp-audio jp-audio-small' : 'jp-audio'}>
       <div className="jp-audio-icon">♪</div>
       <audio ref={ref} src={url} />
       {blocked && <button onClick={play}>Click to play the sound</button>}

@@ -24,7 +24,7 @@ One column of a Clue Board.
 _Avoid_: topic
 
 **Clue**:
-What is shown on every screen for one Category and Value: exactly one of a text, an image, or an audio clip. An audio Clue plays on each PC, not through voice chat.
+What is shown on every screen for one Category and Value: a text, an image, or an audio clip. An image or audio Clue may also have a text; a Clue never has both an image and audio. An audio Clue plays on each PC, not through voice chat.
 _Avoid_: question
 
 **Response**:
@@ -72,7 +72,7 @@ The Contestant with the lowest Reaction Time once Deciding ends; on an exact tie
 The quarter-second a Contestant's buzzer stays disabled after they press it before their own 0. That press is not a Buzz and is not sent.
 
 **Buzz Timer**:
-How long after 0 Contestants have to Buzz: 5, 10, 15 or 30 seconds, set by the Host between Clues. If nobody Buzzes in time, the Clue ends.
+How long after 0 Contestants have to Buzz: 5, 10, 15 or 30 seconds, set by the Host between Clues, for a Clue's first Countdown. Every Countdown after a wrong Response on that Clue is always 5 seconds. If nobody Buzzes in time, the Clue ends.
 
 **Score**:
 A Contestant's Mora total, or a Team's when Teams are on. Rises by the Value on a correct Response. A wrong Response costs nothing unless the Wrong Response Penalty is on. May go below zero.

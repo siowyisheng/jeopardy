@@ -6,7 +6,7 @@ import { getDeviceId, setPlayerName, usePlayerName } from '../shared/player';
 import { findClue } from './clueSets';
 import {
   COUNTDOWN_MS, DECIDING_MS, LOCKOUT_MS, barred, buzzKey, chooseTeam, colorOf, eligible, formatMora, formatReaction, join,
-  leave, markDeciding, recordLate, rename, scoreOf, settle, teamOf, timerMs,
+  leave, markDeciding, recordLate, rename, scoreOf, settle, teamOf, buzzWindowMs,
   type Contestant, type JeopardyGame,
 } from './rules';
 import { sendBuzz } from './buzzApi';
@@ -233,7 +233,7 @@ function Buzzer({ game, me, act }: { game: JeopardyGame; me: Contestant; act: Ac
   const zero = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   if (key && zero.current.key !== key) zero.current = { key, at: performance.now() + COUNTDOWN_MS };
   const zeroAt = zero.current.at;
-  const limit = timerMs(game);
+  const limit = buzzWindowMs(game);
 
   const [mine, setMine] = useState<MyBuzz | null>(null);
   const [lockedUntil, setLockedUntil] = useState(0);

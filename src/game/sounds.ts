@@ -2,7 +2,7 @@
 // Responder is picked and a time's-up tone. The Jingle is an original tune generated here; the Host can replace it
 // with an uploaded file.
 import { useEffect, useRef } from 'react';
-import { COUNTDOWN_MS, timerMs, type JeopardyGame } from './rules';
+import { COUNTDOWN_MS, buzzWindowMs, type JeopardyGame } from './rules';
 
 let ctx: AudioContext | null = null;
 const audio = () => (ctx ??= new AudioContext());
@@ -90,7 +90,7 @@ export function useGameSounds(game: JeopardyGame | null, jingleUrl: string, isAu
     const sameWindow = prev?.id === clue.id && prev.window === clue.window;
     if (clue.stage === 'open' && !sameWindow) {
       stop();
-      if (!isAudioClue) stopJingle.current = playJingle(jingleUrl, COUNTDOWN_MS + timerMs(game!));
+      if (!isAudioClue) stopJingle.current = playJingle(jingleUrl, COUNTDOWN_MS + buzzWindowMs(game!));
     }
     if (clue.stage === 'answering' && prev && prev.stage !== 'answering' && prev.id === clue.id) {
       stop();

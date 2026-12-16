@@ -163,12 +163,17 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 
 .jp-clue-img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .jp-clue-body:has(.jp-clue-img) { padding: 1vh 1vw; }
+/* An image or audio clip with its text: the clip above, the text below. */
+.jp-clue-pair { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5vh; }
+.jp-clue-pair .jp-clue-img { flex: 1 1 0; height: auto; }
+.jp-clue-caption { flex: none; font-size: clamp(1.3rem, 2.6vw, 3.2rem); padding: 0 5vw; }
 .jp-clue-loading { opacity: 0.5; }
 
 .jp-audio { display: grid; justify-items: center; gap: 2vh; }
 .jp-audio-icon { font-size: clamp(6rem, 18vw, 16rem); line-height: 1; color: #f7c64a; animation: jp-bob 1.2s ease-in-out infinite alternate; }
 @keyframes jp-bob { to { transform: translateY(-4%) rotate(-6deg); } }
 .jp-audio button { font-size: 1.6rem; }
+.jp-audio-small .jp-audio-icon { font-size: clamp(2.5rem, 6vw, 5rem); }
 
 .jp-response { text-align: center; }
 .jp-response-label { font-size: clamp(1.4rem, 2.6vw, 3rem); color: #cfd6ff; }

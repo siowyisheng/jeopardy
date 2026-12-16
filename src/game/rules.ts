@@ -139,6 +139,13 @@ export const buzzKey = (game: JeopardyGame) => (game.current ? `${game.id}-${gam
 /** Milliseconds for the Buzz Timer, counted from 0. */
 export const timerMs = (game: Pick<JeopardyGame, 'timerSeconds'>) => game.timerSeconds * 1000;
 
+/** Every Countdown after a wrong Response on a Clue gives this long to Buzz, whatever the Buzz Timer is set to. */
+export const AFTER_WRONG_MS = 5000;
+
+/** How long the current Countdown gives to Buzz: the Buzz Timer for a Clue's first, 5s once anyone has responded wrongly. */
+export const buzzWindowMs = (game: Pick<JeopardyGame, 'timerSeconds' | 'current'>) =>
+  game.current && game.current.wrong.length > 0 ? AFTER_WRONG_MS : timerMs(game);
+
 /** A New Game keeps the Contestants, Teams and settings of `previous`; Scores go back to 0. */
 export function newJeopardyGame(previous?: JeopardyGame): JeopardyGame {
   return {
@@ -407,7 +414,7 @@ export function settle(game: JeopardyGame, window: number, buzzes: ServerBuzz[],
   const may = new Set(eligible(game));
   const seen = new Set<string>();
   const valid = buzzes.filter((b) => {
-    const fine = may.has(b.deviceId) && !seen.has(b.deviceId) && b.reactionMs >= 0 && b.reactionMs <= timerMs(game);
+    const fine = may.has(b.deviceId) && !seen.has(b.deviceId) && b.reactionMs >= 0 && b.reactionMs <= buzzWindowMs(game);
     seen.add(b.deviceId);
     return fine;
   });
@@ -437,7 +444,8 @@ export function recordLate(game: JeopardyGame, window: number, b: ServerBuzz): R
 }
 
 /** The latest moment any Contestant's own Buzz Timer can still be running, by the server's clock. */
-export const timeUpAt = (game: JeopardyGame, clue: OpenClue) => clue.openedAt! + COUNTDOWN_MS + timerMs(game) + TIME_UP_GRACE_MS;
+export const timeUpAt = (game: JeopardyGame, clue: OpenClue) =>
+  clue.openedAt! + COUNTDOWN_MS + buzzWindowMs({ ...game, current: clue }) + TIME_UP_GRACE_MS;
 
 /** Ends an unanswered Clue. Refuses until every Contestant's Buzz Timer must have run out. */
 export function timeUp(game: JeopardyGame, window: number, now: number): Result {
