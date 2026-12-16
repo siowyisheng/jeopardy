@@ -6,7 +6,7 @@ export type ClueKind = 'text' | 'image' | 'audio';
 
 export interface AuthoredClue {
   kind: ClueKind;
-  /** The Clue's text, for text Clues. */
+  /** The Clue's text: the whole Clue for text Clues, optional beside an image or audio clip. */
   text: string;
   /** Image or audio URL, for image and audio Clues. */
   mediaUrl: string;

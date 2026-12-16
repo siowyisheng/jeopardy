@@ -8,7 +8,7 @@ Adapted from the Genshin Jeopardy Activity in siowyisheng/big-meet-2026.
 | --- | --- | --- |
 | `/` | Contestants | The link to send. Enter a name and wait in the Lobby (change your name, pick your Team, or leave there). See the Clue Board and each Clue on your own screen; buzz by clicking the buzzer or pressing **Space** |
 | `/host` | Host | Behind the Host passcode. In the Lobby, choose a Clue Set (each shows its first Clue), optionally turn on **Play in Teams**, and click Begin game. Then pick Clues, **Start** (Space), judge **Correct** (C) or **Wrong** (W), back to the board (Esc, or Space once the Correct Response shows). The Correct Response shows on your screen only; 👁 hides it for screen sharing. Undo, Buzz Timer, Wrong Response Penalty, New Game; ±, Team and × beside each Score |
-| `/author` | Host | Behind the same passcode. Make, duplicate, rename and delete Clue Sets and write their Clues (text, image or audio) and Responses. Leave Round 2 empty for a one-Round game. The Jingle and the passcode are set here too |
+| `/author` | Host | Behind the same passcode. Make, duplicate, rename and delete Clue Sets and write their Clues (text, image or audio; an image or audio Clue may also have text) and Responses. Leave Round 2 empty for a one-Round game. The Jingle and the passcode are set here too |
 
 ## How buzzing works
 
@@ -18,7 +18,7 @@ Adapted from the Genshin Jeopardy Activity in siowyisheng/big-meet-2026.
 4. **Deciding**: Buzzes are collected for 0.75s after the first one arrives (or until everyone who may Buzz has). Then the lowest Reaction Time responds; an exact tie goes to whoever arrived first.
 5. Everyone sees every Reaction Time. After a Wrong Response, the others get a fresh countdown.
 
-The Buzz Timer (5/10/15/30s) counts from 0; the Responder always has 5 seconds.
+The Buzz Timer (5/10/15/30s) counts from 0 on a Clue's first Countdown; every Countdown after a wrong Response gives 5 seconds. The Responder always has 5 seconds.
 
 ## Penalty and Teams
 

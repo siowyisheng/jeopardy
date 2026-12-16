@@ -201,7 +201,10 @@ function ClueEditor({ value, clue, onChange }: { value: number; clue: AuthoredCl
       {clue.kind === 'text' ? (
         <textarea placeholder="Clue text" value={clue.text} onChange={(e) => onChange({ text: e.target.value })} rows={3} />
       ) : (
-        <MediaField kind={clue.kind} url={clue.mediaUrl} onUrl={(mediaUrl) => onChange({ mediaUrl })} />
+        <>
+          <MediaField kind={clue.kind} url={clue.mediaUrl} onUrl={(mediaUrl) => onChange({ mediaUrl })} />
+          <textarea placeholder="Text (optional)" value={clue.text} onChange={(e) => onChange({ text: e.target.value })} rows={2} />
+        </>
       )}
       <input placeholder="Correct Response" value={clue.response} onChange={(e) => onChange({ response: e.target.value })} />
     </div>

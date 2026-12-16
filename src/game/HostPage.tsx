@@ -10,7 +10,7 @@ import {
   COUNTDOWN_MS, MAX_CONTESTANTS, MAX_TEAMS, PENALTIES, TIMER_CHOICES, addTeam, adjustScore, adjustTeamScore, backToBoard,
   begin, chooseClueSet, colorOf, deleteTeam, formatMora, goToRound, judgeCorrect, judgeWrong, moveToTeam, newJeopardyGame,
   pickClue, playAudioAgain, removeContestant, renameTeam, reopenClue, setPenalty, setShowFinal, setTeamsOn, setTimerSeconds,
-  start, teamOf, timerMs, undoJudgement, type Contestant, type JeopardyGame, type OpenClue, type Penalty, type Team,
+  start, teamOf, timerMs, buzzWindowMs, undoJudgement, type Contestant, type JeopardyGame, type OpenClue, type Penalty, type Team,
 } from './rules';
 import { useGameSounds } from './sounds';
 import { ClueBoard, ClueView, FinalScores, ReactionTimes, ScoreList, StageArea, byId, useServerClock } from './Stage';
@@ -207,12 +207,12 @@ function LobbyPicker({ game, entries, run }: { game: JeopardyGame; entries: Clue
                     <span className="jp-picker-label">First Clue: {set.rounds[1][0]?.name} {formatMora(1)}</span>
                     {!first || (first.kind === 'text' ? !first.text.trim() : !first.mediaUrl.trim()) ? (
                       <em>(not written)</em>
-                    ) : first.kind === 'text' ? (
-                      <span>{first.text}</span>
-                    ) : first.kind === 'image' ? (
-                      <img src={first.mediaUrl} alt="" />
                     ) : (
-                      <span>🔊 audio</span>
+                      <>
+                        {first.kind === 'image' && <img src={first.mediaUrl} alt="" />}
+                        {first.kind === 'audio' && <span>🔊 audio</span>}
+                        {first.text.trim() && <span>{first.text}</span>}
+                      </>
                     )}
                   </span>
                 </>
@@ -333,7 +333,7 @@ function ClueControls({ game, clue, clueSet, run }: { game: JeopardyGame; clue: 
 function OpenStatus({ game, clue }: { game: JeopardyGame; clue: OpenClue }) {
   const now = useServerClock(true);
   const t = now - clue.openedAt! - COUNTDOWN_MS;
-  const left = Math.ceil((timerMs(game) - t) / 1000);
+  const left = Math.ceil((buzzWindowMs(game) - t) / 1000);
   return <p className="jp-stage-note">{t < 0 ? 'Countdown…' : left > 0 ? `Buzzers open · ${left}s` : 'Waiting for the last buzzers…'}</p>;
 }
 
