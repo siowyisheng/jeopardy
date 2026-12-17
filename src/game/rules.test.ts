@@ -5,7 +5,7 @@ import {
   rename, reopenClue, setTimerSeconds, AFTER_WRONG_MS, buzzWindowMs, settle, start, timeUp, timerMs, undoJudgement, type JeopardyGame, type ServerBuzz,
   addTeam, adjustTeamScore, barred, chooseTeam, colorOf, deleteTeam, moveToTeam, renameTeam, scoreOf, setPenalty, setTeamsOn,
 } from './rules';
-import { addClueSetEntry, deleteClueSet, hasRound2, newClueSet, newSettings, renameClueSet } from './clueSets';
+import { addClueSetEntry, deleteClueSet, hasRound2, newClueSet, newSettings, passcodeOf, renameClueSet, setClueSetPasscode } from './clueSets';
 
 function ok(result: JeopardyGame | string): JeopardyGame {
   if (typeof result === 'string') throw new Error(`Refused: ${result}`);
@@ -80,7 +80,7 @@ describe('buzzing by Reaction Time', () => {
   it('picks the lowest Reaction Time, not the first Buzz to arrive', () => {
     const g = ok(settle(opened(), 1, [bz('b', 240, 3400), bz('a', 180, 3700)], 3400 + DECIDING_MS));
     expect(g.current).toMatchObject({ stage: 'answering', responder: 'a', pickedAt: 3400 + DECIDING_MS });
-    expect(g.current?.buzzes).toEqual([{ deviceId: 'b', reactionMs: 240 }, { deviceId: 'a', reactionMs: 180 }]);
+    expect(g.current?.buzzes).toEqual([{ deviceId: 'b', reactionMs: 240 }, { deviceId: 'a', reactionMs: 180, newRecord: true }]);
   });
 
   it('refuses to settle before Deciding ends, unless everyone who may Buzz has', () => {
@@ -97,9 +97,9 @@ describe('buzzing by Reaction Time', () => {
   it('counts a Buzz arriving after Deciding as late: shown, but it never responds', () => {
     const g = ok(settle(opened(), 1, [bz('b', 400, 3400), bz('a', 100, 3400 + DECIDING_MS + 1)], 9000));
     expect(g.current).toMatchObject({ responder: 'b' });
-    expect(g.current?.buzzes[1]).toEqual({ deviceId: 'a', reactionMs: 100, late: true });
+    expect(g.current?.buzzes[1]).toEqual({ deviceId: 'a', reactionMs: 100, late: true, newRecord: true });
     const later = ok(recordLate(g, 1, bz('c', 50, 5000)));
-    expect(later.current?.buzzes[2]).toEqual({ deviceId: 'c', reactionMs: 50, late: true });
+    expect(later.current?.buzzes[2]).toEqual({ deviceId: 'c', reactionMs: 50, late: true, newRecord: true });
     expect(recordLate(later, 1, bz('c', 50, 5000))).toMatch(/Already/);
   });
 
@@ -130,6 +130,47 @@ describe('buzzing by Reaction Time', () => {
     expect(ok(setTimerSeconds(begun('a'), 30)).timerSeconds).toBe(30);
     expect(setTimerSeconds(opened(), 30)).toMatch(/between/);
     expect(setTimerSeconds(begun('a'), 7)).toMatch(/Pick/);
+  });
+});
+
+describe('the Game Record', () => {
+  const flagged = (g: JeopardyGame) => g.current!.buzzes.filter((b) => b.newRecord).map((b) => b.deviceId);
+
+  it('goes to the fastest Buzz of the game, and only an outright faster one takes it', () => {
+    let g = ok(settle(opened(), 1, [bz('b', 240, 3400), bz('a', 180, 3500)], 9000));
+    expect(g.record).toEqual({ deviceId: 'a', name: 'a', reactionMs: 180 });
+    expect(flagged(g)).toEqual(['a']);
+    g = ok(judgeWrong(g, 10_000));
+    g = ok(settle(g, 2, [bz('b', 180, 12_100), bz('c', 200, 12_200)], 99_999));
+    expect(g.record?.deviceId).toBe('a');
+    expect(flagged(g)).toEqual([]);
+    g = ok(judgeWrong(g, 100_000));
+    g = ok(settle(g, 3, [bz('c', 179, 102_100)], 199_999));
+    expect(g.record).toMatchObject({ deviceId: 'c', reactionMs: 179 });
+    expect(flagged(g)).toEqual(['c']);
+  });
+
+  it('lets the first of several 0.000s keep it', () => {
+    let g = ok(settle(opened(), 1, [bz('b', 0, 3400), bz('a', 0, 3500)], 9000));
+    expect(g.record?.deviceId).toBe('b');
+    g = ok(recordLate(g, 1, bz('c', 0, 5000)));
+    expect(g.record?.deviceId).toBe('b');
+    expect(flagged(g)).toEqual(['b']);
+  });
+
+  it('counts late Buzzes', () => {
+    let g = ok(settle(opened(), 1, [bz('b', 400, 3400)], 9000));
+    g = ok(recordLate(g, 1, bz('a', 120, 5000)));
+    expect(g.record).toMatchObject({ deviceId: 'a', reactionMs: 120 });
+  });
+
+  it('keeps the name it was set under, survives Undo and removal, and resets on New Game', () => {
+    let g = ok(settle(opened(), 1, [bz('a', 150, 3400)], 9000));
+    g = ok(undoJudgement(ok(judgeCorrect(g))));
+    expect(g.record?.deviceId).toBe('a');
+    g = ok(removeContestant(g, 'a', 10_000));
+    expect(g.record).toEqual({ deviceId: 'a', name: 'a', reactionMs: 150 });
+    expect(newJeopardyGame(g).record).toBeNull();
   });
 });
 
@@ -330,12 +371,28 @@ describe('Teams', () => {
 describe('Clue Sets', () => {
   it('adds, renames and deletes entries, but not the one being played', () => {
     let s = newSettings();
-    s = addClueSetEntry(s, { id: 'x', name: ' Big Meet ' }) as typeof s;
-    expect(s.clueSets).toEqual([{ id: 'x', name: 'Big Meet' }]);
+    s = addClueSetEntry(s, { id: 'x', name: ' Big Meet ', passcodeHash: 'h1' }) as typeof s;
+    expect(s.clueSets).toEqual([{ id: 'x', name: 'Big Meet', passcodeHash: 'h1' }]);
     s = renameClueSet(s, 'x', 'Big Meet 2026') as typeof s;
     expect(s.clueSets[0].name).toBe('Big Meet 2026');
     expect(deleteClueSet(s, 'x', 'x')).toMatch(/being played/);
     expect((deleteClueSet(s, 'x', null) as typeof s).clueSets).toEqual([]);
+  });
+
+  it('needs a passcode for every new Clue Set, and keeps each one’s own', () => {
+    let s = newSettings();
+    expect(addClueSetEntry(s, { id: 'x', name: 'X' })).toMatch(/passcode/);
+    s = addClueSetEntry(s, { id: 'x', name: 'X', passcodeHash: 'hx' }) as typeof s;
+    s = addClueSetEntry(s, { id: 'y', name: 'Y', passcodeHash: 'hy' }) as typeof s;
+    s = setClueSetPasscode(s, 'y', 'hy2') as typeof s;
+    expect([passcodeOf(s, 'x'), passcodeOf(s, 'y'), passcodeOf(s, 'gone')]).toEqual(['hx', 'hy2', null]);
+    expect(setClueSetPasscode(s, 'gone', 'h')).toMatch(/no longer exists/);
+  });
+
+  it('gives Clue Sets made before passcodes the old Host passcode', () => {
+    const s = { ...newSettings(), passcodeHash: 'old', clueSets: [{ id: 'big', name: 'Big Meet' }] };
+    expect(passcodeOf(s, 'big')).toBe('old');
+    expect(passcodeOf({ ...s, passcodeHash: null }, 'big')).toBeNull();
   });
 
   it('treats an empty Round 2 as a one-Round game', () => {

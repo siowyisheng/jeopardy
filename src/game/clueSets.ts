@@ -1,5 +1,5 @@
 // Clue Sets: named, saved Clues and Responses for both Clue Boards. Each Clue Set is its own shared document
-// ("set-<id>"); the list of them, the Host passcode and the Jingle live in the site settings document.
+// ("set-<id>"); the list of them, with each one's Clue Set Passcode, and the Jingle live in the site settings document.
 import { CATEGORY_COUNT, ROUNDS, VALUES, type RoundNumber } from './rules';
 
 export type ClueKind = 'text' | 'image' | 'audio';
@@ -11,6 +11,8 @@ export interface AuthoredClue {
   /** Image or audio URL, for image and audio Clues. */
   mediaUrl: string;
   response: string;
+  /** An optional image for the Correct Response. Missing in Clue Sets saved before it existed. */
+  responseImageUrl?: string;
 }
 
 export interface AuthoredCategory {
@@ -25,10 +27,12 @@ export interface ClueSet {
 export interface ClueSetEntry {
   id: string;
   name: string;
+  /** SHA-256 of the Clue Set Passcode. Missing for Clue Sets made before each had its own: they use the old Host passcode. */
+  passcodeHash?: string;
 }
 
 export interface Settings {
-  /** SHA-256 of the Host passcode; null until the Host sets one. */
+  /** SHA-256 of the old site-wide Host passcode, now only the passcode of Clue Sets made before each had their own. */
   passcodeHash: string | null;
   /** Optional replacement for the built-in Jingle, for every Clue Set. */
   jingleUrl: string;
@@ -46,7 +50,7 @@ const DEFAULT_CATEGORIES: Record<RoundNumber, string[]> = {
   2: ['Ooh Shiny', 'Sounds of Teyvat', 'Where in Teyvat', 'Drip Impact', 'Teyvat Companions', 'Things Trying to Kill You'],
 };
 
-const blankClue = (): AuthoredClue => ({ kind: 'text', text: '', mediaUrl: '', response: '' });
+const blankClue = (): AuthoredClue => ({ kind: 'text', text: '', mediaUrl: '', response: '', responseImageUrl: '' });
 
 export function newClueSet(): ClueSet {
   const rounds = {} as Record<RoundNumber, AuthoredCategory[]>;
@@ -80,10 +84,24 @@ export const firstClue = (set: ClueSet) => set.rounds[1][0]?.clues[0] ?? null;
 
 // ---------- Changes to the settings document ----------
 
+/** A Clue Set's passcode hash, or null if it has none yet (an old Clue Set on a site that never set a Host passcode). */
+export function passcodeOf(settings: Settings, id: string): string | null {
+  const entry = settings.clueSets.find((s) => s.id === id);
+  if (!entry) return null;
+  return entry.passcodeHash ?? settings.passcodeHash ?? null;
+}
+
 export function addClueSetEntry(settings: Settings, entry: ClueSetEntry): Settings | string {
   const name = entry.name.trim();
   if (!name) return 'Give the Clue Set a name.';
-  return { ...settings, clueSets: [...settings.clueSets, { id: entry.id, name }] };
+  if (!entry.passcodeHash) return 'Choose a passcode for the Clue Set.';
+  return { ...settings, clueSets: [...settings.clueSets, { id: entry.id, name, passcodeHash: entry.passcodeHash }] };
+}
+
+export function setClueSetPasscode(settings: Settings, id: string, passcodeHash: string): Settings | string {
+  if (!passcodeHash) return 'Choose a passcode.';
+  if (!settings.clueSets.some((s) => s.id === id)) return 'That Clue Set no longer exists.';
+  return { ...settings, clueSets: settings.clueSets.map((s) => (s.id === id ? { ...s, passcodeHash } : s)) };
 }
 
 export function renameClueSet(settings: Settings, id: string, name: string): Settings | string {
@@ -98,6 +116,9 @@ export function deleteClueSet(settings: Settings, id: string, playing: string | 
   if (id === playing) return 'That Clue Set is being played. Start a New Game with another Clue Set first.';
   return { ...settings, clueSets: settings.clueSets.filter((s) => s.id !== id) };
 }
+
+/** At least this many characters in a passcode. */
+export const MIN_PASSCODE = 3;
 
 /** Same salt as Big Meet's Jeopardy, so its passcode carries over. */
 export async function hashPasscode(code: string): Promise<string> {

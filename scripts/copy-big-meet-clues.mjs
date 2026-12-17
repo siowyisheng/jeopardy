@@ -1,5 +1,5 @@
 // Copies Big Meet 2026's Jeopardy Clues into this site as the Clue Set "Big Meet 2026", with its Jingle and
-// Host passcode. Run once after the site is live:
+// Host passcode (which becomes the Clue Set Passcode). Run once after the site is live:
 //   node scripts/copy-big-meet-clues.mjs https://your-site.vercel.app
 // Safe to re-run: it refuses if a Clue Set with the same id already exists.
 const target = process.argv[2]?.replace(/\/$/, '');
@@ -31,8 +31,8 @@ await put(`set-${ID}`, set.version, { rounds: bigMeet.rounds });
 const settings = await get(target, 'settings');
 const current = settings.doc ?? { passcodeHash: null, jingleUrl: '', clueSets: [] };
 await put('settings', settings.version, {
-  passcodeHash: current.passcodeHash ?? bigMeet.passcodeHash,
+  ...current,
   jingleUrl: current.jingleUrl || bigMeet.jingleUrl,
-  clueSets: [...current.clueSets, { id: ID, name: 'Big Meet 2026' }],
+  clueSets: [...current.clueSets, { id: ID, name: 'Big Meet 2026', passcodeHash: bigMeet.passcodeHash }],
 });
-console.log('Copied Big Meet 2026: 60 Clues, the Jingle and (if none was set) the Host passcode.');
+console.log('Copied Big Meet 2026: 60 Clues, the Jingle (if none was set) and its passcode.');
