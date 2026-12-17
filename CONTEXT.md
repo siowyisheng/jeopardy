@@ -32,7 +32,7 @@ What the Responder says to a Clue, right or wrong. The Host judges it.
 _Avoid_: answer
 
 **Correct Response**:
-The right Response to a Clue, written by the Host in the Clue Set. Only the Host sees it while the Clue is open; everyone sees it once someone responds correctly or the Clue ends.
+The right Response to a Clue, written in the Clue Set: a text, an image, or both. Only the Host sees it while the Clue is open; everyone sees it once someone responds correctly or the Clue ends.
 _Avoid_: answer key, solution
 
 **Value**:
@@ -43,14 +43,18 @@ The grid of 6 Categories by 5 Values for one Round.
 _Avoid_: grid
 
 **Clue Set**:
-A named, saved collection of Clues and Correct Responses for both Clue Boards, with their Category names. The Host chooses one Clue Set for each game, in the Lobby. Round 2 may be left empty, for a one-Round game. The first Clue Set is a copy of Big Meet 2026's.
+A named, saved collection of Clues and Correct Responses for both Clue Boards, with their Category names. Each has its own Clue Set Passcode. The Host chooses one Clue Set for each game, in the Lobby. Round 2 may be left empty, for a one-Round game. The first Clue Set is a copy of Big Meet 2026's.
 _Avoid_: deck, quiz, pack
+
+**Clue Set Passcode**:
+The passcode every Clue Set must have, chosen by whoever creates it. It opens that Clue Set for editing, and it makes whoever enters it in the Lobby the Host of a game playing that Clue Set. There is no site-wide passcode.
+_Avoid_: password, Host passcode
 
 **Round**:
 Round 1 and Round 2, each with its own Clue Board. The Host moves to Round 2 by hand; if the Clue Set's Round 2 is empty, the game ends after Round 1.
 
 **Jingle**:
-The music that plays on every PC while buzzers are open. One Jingle for the whole site, whichever Clue Set is played.
+The music that plays on every PC while buzzers are open. One Jingle for the whole site, whichever Clue Set is played. Anyone may change it.
 
 **Countdown**:
 The count from -2.000s up to 0 that each Contestant's PC shows after the Host clicks Start. It starts when that PC learns of Start, so each Contestant's 0 is their own. A fresh Countdown runs after every wrong Response.
@@ -74,6 +78,12 @@ The quarter-second a Contestant's buzzer stays disabled after they press it befo
 **Buzz Timer**:
 How long after 0 Contestants have to Buzz: 5, 10, 15 or 30 seconds, set by the Host between Clues, for a Clue's first Countdown. Every Countdown after a wrong Response on that Clue is always 5 seconds. If nobody Buzzes in time, the Clue ends.
 
+**Game Record**:
+The lowest Reaction Time of any Buzz in the current game, late ones included, with who made it. Runs from Begin game to New Game.
+
+**All-Time Record**:
+The lowest Reaction Time of any Buzz in any game on the site, late ones included, kept with the Contestant's name and the date.
+
 **Score**:
 A Contestant's Mora total, or a Team's when Teams are on. Rises by the Value on a correct Response. A wrong Response costs nothing unless the Wrong Response Penalty is on. May go below zero.
 _Avoid_: money, points
@@ -89,7 +99,8 @@ A setting the Host changes between Clues: off, half the Value, or the full Value
 - Each **Contestant**'s **Reaction Time** is trusted as their PC reports it
 - A game plays exactly one **Clue Set**, fixed once its first **Clue** is opened
 - Edits to a **Clue Set** show at once in a game playing it
-- One authoring passcode unlocks the Host page and every **Clue Set**
+- A **Clue Set Passcode** unlocks only its own **Clue Set**; anyone may create a new **Clue Set**
+- Records belong to the **Contestant** who Buzzed, not their **Team**, and stay after that Contestant is removed; Undo never changes them
 - The Host can remove a **Contestant** at any time; their **Score** goes with them (with Teams on, it stays with their **Team**), Undo doesn't bring them back, and they must choose to join again
 - A **Team** whose members have all gone keeps its **Score** until the Host deletes it
 - New Game keeps the **Teams**, who is on them, the **Wrong Response Penalty** and the **Buzz Timer**; Scores go back to 0
