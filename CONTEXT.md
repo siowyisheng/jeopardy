@@ -79,10 +79,7 @@ The quarter-second a Contestant's buzzer stays disabled after they press it befo
 How long after 0 Contestants have to Buzz: 5, 10, 15 or 30 seconds, set by the Host between Clues, for a Clue's first Countdown. Every Countdown after a wrong Response on that Clue is always 5 seconds. If nobody Buzzes in time, the Clue ends.
 
 **Game Record**:
-The lowest Reaction Time of any Buzz in the current game, late ones included, with who made it. Runs from Begin game to New Game.
-
-**All-Time Record**:
-The lowest Reaction Time of any Buzz in any game on the site, late ones included, kept with the Contestant's name and the date.
+The lowest Reaction Time of any Buzz in the current game, late ones included, with the name of the Contestant who made it. Runs from Begin game to New Game. A Buzz that only ties it doesn't take it, even at 0.000s. There is no record across games.
 
 **Score**:
 A Contestant's Mora total, or a Team's when Teams are on. Rises by the Value on a correct Response. A wrong Response costs nothing unless the Wrong Response Penalty is on. May go below zero.
@@ -100,7 +97,7 @@ A setting the Host changes between Clues: off, half the Value, or the full Value
 - A game plays exactly one **Clue Set**, fixed once its first **Clue** is opened
 - Edits to a **Clue Set** show at once in a game playing it
 - A **Clue Set Passcode** unlocks only its own **Clue Set**; anyone may create a new **Clue Set**
-- Records belong to the **Contestant** who Buzzed, not their **Team**, and stay after that Contestant is removed; Undo never changes them
+- The **Game Record** belongs to the **Contestant** who Buzzed, not their **Team**, and stays after that Contestant is removed; Undo never changes it
 - The Host can remove a **Contestant** at any time; their **Score** goes with them (with Teams on, it stays with their **Team**), Undo doesn't bring them back, and they must choose to join again
 - A **Team** whose members have all gone keeps its **Score** until the Host deletes it
 - New Game keeps the **Teams**, who is on them, the **Wrong Response Penalty** and the **Buzz Timer**; Scores go back to 0
