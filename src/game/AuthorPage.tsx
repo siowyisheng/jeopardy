@@ -1,55 +1,56 @@
-// The Host's Clue Sets: make, duplicate, rename and delete them, and write every Clue and Response.
-// Behind the Host passcode, since it shows every Response.
+// The Clue Sets page: anyone can make a Clue Set, choosing its passcode; each opens only with its own passcode, since it
+// shows every Correct Response. The Jingle, for every Clue Set, is open to anyone.
 import '@fontsource/bebas-neue';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { upload } from '@vercel/blob/client';
 import { overwrite, readOnce } from '../shared/sharedDoc';
 import {
-  addClueSetEntry, authoredCount, deleteClueSet, hashPasscode, isAuthored, newClueSet, newSetId, renameClueSet, setDocName,
-  type AuthoredClue, type ClueKind, type ClueSet, type ClueSetEntry,
+  addClueSetEntry, authoredCount, deleteClueSet, isAuthored, newClueSet, newSetId, passcodeOf, renameClueSet, setClueSetPasscode,
+  setDocName, type AuthoredClue, type ClueKind, type ClueSet, type ClueSetEntry, type Settings,
 } from './clueSets';
-import { HostGate, UNLOCK_KEY } from './HostGate';
+import { PasscodeForm, readPasscode, rememberPasscode, useUnlocked } from './Passcodes';
 import { ROUNDS, VALUES, formatMora, type RoundNumber } from './rules';
 import { playJingle } from './sounds';
 import { useClueSet, useJeopardyGame, useSettings } from './useJeopardy';
 import './jeopardy.css';
 
-export function AuthorPage() {
-  return (
-    <HostGate title="Genshin Jeopardy: Clue Sets">
-      <Author />
-    </HostGate>
-  );
-}
+type SettingsUpdate = ReturnType<typeof useSettings>['update'];
 
-function Author() {
+/** Making a Clue Set: a new, empty one, or a copy of one this PC has unlocked. */
+type Making = { from: ClueSetEntry | null };
+
+export function AuthorPage() {
   const { settings, update } = useSettings(30_000);
+  const unlocked = useUnlocked(settings);
   const { game } = useJeopardyGame(5000);
   const [params, setParams] = useSearchParams();
   const [message, setMessage] = useState<string | null>(null);
+  const [making, setMaking] = useState<Making | null>(null);
   if (!settings) return <div className="jp-loading">Loading the Clue Sets…</div>;
 
   const entries = settings.clueSets;
   const selected = entries.find((e) => e.id === params.get('set')) ?? entries[0] ?? null;
-  const select = (id: string) => setParams({ set: id });
+  const select = (id: string) => {
+    setMaking(null);
+    setParams({ set: id });
+  };
   const playing = game?.started ? game.clueSetId : null;
+  const open = selected && unlocked(selected.id);
 
-  const create = async (name: string, contents: ClueSet) => {
-    const entry = { id: newSetId(), name };
+  const create = async (name: string, passcodeHash: string, contents: ClueSet) => {
+    const entry = { id: newSetId(), name, passcodeHash };
     const error = (await overwrite(setDocName(entry.id), contents)) ?? (await update((s) => (s ? addClueSetEntry(s, entry) : 'Not loaded.')));
     setMessage(error);
-    if (!error) select(entry.id);
+    if (error) return;
+    rememberPasscode(entry.id, passcodeHash);
+    select(entry.id);
   };
-  const makeNew = () => {
-    const name = window.prompt('Name the new Clue Set:');
-    if (name?.trim()) create(name, newClueSet());
-  };
-  const duplicate = async (entry: ClueSetEntry) => {
-    const contents = await readOnce<ClueSet>(setDocName(entry.id));
+  const make = async (name: string, passcodeHash: string) => {
+    if (!making?.from) return create(name, passcodeHash, newClueSet());
+    const contents = await readOnce<ClueSet>(setDocName(making.from.id));
     if (!contents) return setMessage('Couldn’t read that Clue Set. Try again.');
-    const name = window.prompt('Name the copy:', `${entry.name} (copy)`);
-    if (name?.trim()) create(name, contents);
+    return create(name, passcodeHash, contents);
   };
   const renameSet = async (entry: ClueSetEntry) => {
     const name = window.prompt('Rename the Clue Set:', entry.name);
@@ -68,43 +69,91 @@ function Author() {
       </header>
       {message && <p className="jp-warn" onClick={() => setMessage(null)}>{message}</p>}
 
+      <section className="jp-author-section">
+        <h2>Jingle</h2>
+        <p>Plays on every PC while buzzers are open, for every Clue Set. Anyone can change it. Leave empty to use the built-in tune.</p>
+        <MediaField kind="audio" url={settings.jingleUrl} onUrl={(jingleUrl) => update((s) => (s ? { ...s, jingleUrl } : 'Not loaded.'))} />
+        <button className="ghost" onClick={() => playJingle(settings.jingleUrl)}>Test Jingle</button>
+      </section>
+
       <div className="jp-author-layout">
         <nav className="jp-set-list" aria-label="Clue Sets">
           {entries.map((e) => (
-            <div key={e.id} className={`jp-set-item ${selected?.id === e.id ? 'jp-selected' : ''}`}>
+            <div key={e.id} className={`jp-set-item ${!making && selected?.id === e.id ? 'jp-selected' : ''}`}>
               <button className="jp-set-name" onClick={() => select(e.id)}>
+                {unlocked(e.id) ? '' : '🔒 '}
                 {e.name}
                 {e.id === playing && <span className="jp-set-playing">playing</span>}
               </button>
-              {selected?.id === e.id && (
+              {!making && selected?.id === e.id && open && (
                 <span className="jp-set-actions">
-                  <button className="ghost" onClick={() => duplicate(e)}>Duplicate</button>
+                  <button className="ghost" onClick={() => setMaking({ from: e })}>Duplicate</button>
                   <button className="ghost" onClick={() => renameSet(e)}>Rename</button>
                   <button className="ghost" disabled={!game || e.id === playing} title={e.id === playing ? 'Being played' : undefined} onClick={() => remove(e)}>Delete</button>
                 </span>
               )}
             </div>
           ))}
-          <button onClick={makeNew}>+ New Clue Set</button>
+          <button onClick={() => setMaking({ from: null })}>+ New Clue Set</button>
         </nav>
 
         <div className="jp-set-main">
-          {selected ? <SetEditor key={selected.id} entry={selected} /> : <p>No Clue Sets yet. Make one to start writing Clues.</p>}
+          {making ? (
+            <MakeForm key={making.from?.id ?? 'new'} from={making.from} onMake={make} onCancel={() => setMaking(null)} />
+          ) : !selected ? (
+            <p>No Clue Sets yet. Make one to start writing Clues.</p>
+          ) : !open ? (
+            <PasscodeForm
+              key={selected.id}
+              name={selected.name}
+              expected={passcodeOf(settings, selected.id)}
+              onUnlock={async (hash, isNew) => {
+                const error = isNew ? await update((s) => (s ? setClueSetPasscode(s, selected.id, hash) : 'Not loaded.')) : null;
+                if (error) return setMessage(error);
+                rememberPasscode(selected.id, hash);
+              }}
+            />
+          ) : (
+            <>
+              <SetEditor key={selected.id} entry={selected} />
+              <ChangePasscode key={`pass-${selected.id}`} settings={settings} entry={selected} update={update} />
+            </>
+          )}
         </div>
       </div>
-
-      <section className="jp-author-jingle">
-        <h2>Jingle</h2>
-        <p>Plays on every PC while buzzers are open, for every Clue Set. Leave empty to use the built-in tune.</p>
-        <MediaField kind="audio" url={settings.jingleUrl} onUrl={(jingleUrl) => update((s) => (s ? { ...s, jingleUrl } : 'Not loaded.'))} />
-        <button className="ghost" onClick={() => playJingle(settings.jingleUrl)}>Test Jingle</button>
-      </section>
-      <ChangePasscode save={async (hash) => {
-        const error = await update((s) => (s ? { ...s, passcodeHash: hash } : 'Not loaded.'));
-        if (!error) localStorage.setItem(UNLOCK_KEY, hash);
-        return error;
-      }} />
     </div>
+  );
+}
+
+/** Names a new Clue Set (or a copy) and chooses its passcode. */
+function MakeForm({ from, onMake, onCancel }: { from: ClueSetEntry | null; onMake: (name: string, passcodeHash: string) => Promise<void>; onCancel: () => void }) {
+  const [name, setName] = useState(from ? `${from.name} (copy)` : '');
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setError('Give the Clue Set a name.');
+    const read = await readPasscode(code);
+    if ('error' in read) return setError(read.error);
+    await onMake(name, read.hash);
+  };
+  return (
+    <form className="jp-passcode" onSubmit={submit}>
+      <h2>{from ? `Duplicate “${from.name}”` : 'New Clue Set'}</h2>
+      <label>Name<input value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+      <label>
+        Passcode
+        <input type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+      </label>
+      <p className="jp-author-progress">
+        The passcode opens this Clue Set here and lets you host a game with it, so keep it from the Contestants. It can’t be recovered if you forget it.
+      </p>
+      {error && <p className="jp-warn">{error}</p>}
+      <span className="jp-passcode-buttons">
+        <button type="submit">{from ? 'Duplicate' : 'Make Clue Set'}</button>
+        <button type="button" className="ghost" onClick={onCancel}>Cancel</button>
+      </span>
+    </form>
   );
 }
 
@@ -207,11 +256,13 @@ function ClueEditor({ value, clue, onChange }: { value: number; clue: AuthoredCl
         </>
       )}
       <input placeholder="Correct Response" value={clue.response} onChange={(e) => onChange({ response: e.target.value })} />
+      <MediaField kind="image" optional url={clue.responseImageUrl ?? ''} onUrl={(responseImageUrl) => onChange({ responseImageUrl })} />
     </div>
   );
 }
 
-function MediaField({ kind, url, onUrl }: { kind: 'image' | 'audio'; url: string; onUrl: (url: string) => void }) {
+/** An image or audio URL, pasted or uploaded. `optional` marks the Correct Response image. */
+function MediaField({ kind, url, onUrl, optional }: { kind: 'image' | 'audio'; url: string; onUrl: (url: string) => void; optional?: boolean }) {
   const [status, setStatus] = useState('');
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -226,7 +277,11 @@ function MediaField({ kind, url, onUrl }: { kind: 'image' | 'audio'; url: string
   };
   return (
     <div className="jp-media">
-      <input placeholder={`Paste an ${kind} URL, or upload →`} value={url} onChange={(e) => onUrl(e.target.value.trim())} />
+      <input
+        placeholder={optional ? 'Correct Response image (optional)' : `Paste an ${kind} URL, or upload →`}
+        value={url}
+        onChange={(e) => onUrl(e.target.value.trim())}
+      />
       <label className="jp-upload">
         Upload
         <input type="file" accept={`${kind}/*`} onChange={(e) => pick(e.target.files?.[0])} hidden />
@@ -237,20 +292,29 @@ function MediaField({ kind, url, onUrl }: { kind: 'image' | 'audio'; url: string
   );
 }
 
-function ChangePasscode({ save }: { save: (hash: string) => Promise<string | null> }) {
+/** Changes a Clue Set's passcode: needs the current one. */
+function ChangePasscode({ settings, entry, update }: { settings: Settings; entry: ClueSetEntry; update: SettingsUpdate }) {
+  const [current, setCurrent] = useState('');
   const [code, setCode] = useState('');
   const [status, setStatus] = useState('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (code.trim().length < 3) return setStatus('Use at least 3 characters.');
-    const error = await save(await hashPasscode(code));
-    setStatus(error ?? 'Passcode changed. Other PCs will need the new one.');
-    if (!error) setCode('');
+    const old = await readPasscode(current);
+    if ('error' in old || old.hash !== passcodeOf(settings, entry.id)) return setStatus('The current passcode is wrong.');
+    const read = await readPasscode(code);
+    if ('error' in read) return setStatus(read.error);
+    const error = await update((s) => (s ? setClueSetPasscode(s, entry.id, read.hash) : 'Not loaded.'));
+    if (error) return setStatus(error);
+    rememberPasscode(entry.id, read.hash);
+    setStatus('Passcode changed. Other PCs will need the new one.');
+    setCurrent('');
+    setCode('');
   };
   return (
     <form className="jp-author-jingle" onSubmit={submit}>
-      <h2>Host passcode</h2>
-      <p>Opens the Host page and these Clue Sets.</p>
+      <h2>Passcode for “{entry.name}”</h2>
+      <p>Opens this Clue Set here, and lets whoever enters it host a game with it.</p>
+      <input type="password" placeholder="Current passcode" value={current} onChange={(e) => setCurrent(e.target.value)} />
       <input type="password" placeholder="New passcode" value={code} onChange={(e) => setCode(e.target.value)} />
       <button type="submit">Change passcode</button>
       {status && <p>{status}</p>}

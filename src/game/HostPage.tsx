@@ -1,11 +1,12 @@
 // The Host's page, on their own PC: the Lobby (choose the Clue Set, begin), then the Clue Board and every control.
+// A PC is the Host once it has entered the passcode of the game's Clue Set: in the Lobby, by choosing a Clue Set.
 // Keyboard: Space = Start (or back to the board once the Correct Response shows), C = Correct, W = Wrong, Esc = back to the board.
 import '@fontsource/bebas-neue';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { readOnce } from '../shared/sharedDoc';
-import { findClue, firstClue, hasRound2, setDocName, type ClueSet, type ClueSetEntry } from './clueSets';
-import { HostGate } from './HostGate';
+import { findClue, firstClue, hasRound2, passcodeOf, setClueSetPasscode, setDocName, type ClueSet, type ClueSetEntry, type Settings } from './clueSets';
+import { PasscodeForm, rememberPasscode, useUnlocked } from './Passcodes';
 import {
   COUNTDOWN_MS, MAX_CONTESTANTS, MAX_TEAMS, PENALTIES, TIMER_CHOICES, addTeam, adjustScore, adjustTeamScore, backToBoard,
   begin, chooseClueSet, colorOf, deleteTeam, formatMora, goToRound, judgeCorrect, judgeWrong, moveToTeam, newJeopardyGame,
@@ -18,17 +19,13 @@ import { useClueSet, useJeopardyGame, useMuted, useSettings, type Act } from './
 import { useReferee } from './useReferee';
 import './jeopardy.css';
 
-export function HostPage() {
-  return (
-    <HostGate title="Genshin Jeopardy: Host">
-      <Host />
-    </HostGate>
-  );
-}
+type SettingsUpdate = ReturnType<typeof useSettings>['update'];
 
-function Host() {
+export function HostPage() {
   const { game, storage, act } = useJeopardyGame(300);
-  const { settings } = useSettings(10_000);
+  const { settings, update: updateSettings } = useSettings(10_000);
+  const unlocked = useUnlocked(settings);
+  const hosting = !!game && unlocked(game.clueSetId);
   const { clueSet } = useClueSet(game?.clueSetId ?? null, 4000);
   const { muted, toggle } = useMuted();
   const [error, setError] = useState<string | null>(null);
@@ -38,12 +35,49 @@ function Host() {
     return result;
   };
   const isAudioClue = !!game?.current && findClue(clueSet, game.current.id)?.clue.kind === 'audio';
-  useGameSounds(game, settings?.jingleUrl ?? '', isAudioClue, muted);
-  useReferee(game, act);
-  useHostKeys(game, run);
+  useGameSounds(hosting ? game : null, settings?.jingleUrl ?? '', isAudioClue, muted);
+  useReferee(hosting ? game : null, act);
+  useHostKeys(hosting ? game : null, run);
 
   if (!game || !settings) return <div className="jp-loading">Preparing the stage…</div>;
   const clue = game.current;
+  const picker = <LobbyPicker game={game} settings={settings} updateSettings={updateSettings} unlocked={unlocked} run={run} />;
+
+  if (!hosting) {
+    const playing = settings.clueSets.find((e) => e.id === game.clueSetId);
+    return (
+      <div className="jp-page jp-host">
+        <header className="jp-topbar">
+          <span className="jp-title">Genshin Jeopardy · Host</span>
+          <nav><Link to="/author" target="_blank" className="jp-link">Clue Sets ↗</Link></nav>
+        </header>
+        {error && <p className="jp-error-bar" onClick={() => setError(null)}>{error}</p>}
+        <div className="jp-body">
+          <StageArea>
+            {!game.started ? (
+              picker
+            ) : playing ? (
+              <div className="jp-lobby-stage">
+                <h2>A game of “{playing.name}” is being played</h2>
+                <PasscodeForm name={playing.name} expected={passcodeOf(settings, playing.id)} onUnlock={(hash) => rememberPasscode(playing.id, hash)} />
+              </div>
+            ) : (
+              <div className="jp-lobby-stage">
+                <h2>This game’s Clue Set has been deleted</h2>
+              </div>
+            )}
+          </StageArea>
+          <aside className="jp-panel">
+            <p className="jp-panel-hint">
+              {game.started
+                ? 'Enter the passcode of the Clue Set being played to host this game.'
+                : 'Choose a Clue Set and enter its passcode to host. Whoever chose one before you then needs that passcode too.'}
+            </p>
+          </aside>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="jp-page jp-host">
@@ -52,7 +86,7 @@ function Host() {
       <div className="jp-body">
         <StageArea>
           {!game.started ? (
-            <LobbyPicker game={game} entries={settings.clueSets} run={run} />
+            picker
           ) : game.showFinal ? (
             <FinalScores game={game} />
           ) : clue ? (
@@ -163,9 +197,26 @@ function HostBar({ game, clueSet, run, storage, muted, toggleMute }: {
 
 // ---------- Lobby ----------
 
-/** Every Clue Set, with its Round 1 Categories and first Clue, so similar ones can be told apart. */
-function LobbyPicker({ game, entries, run }: { game: JeopardyGame; entries: ClueSetEntry[]; run: Act }) {
+/**
+ * Every Clue Set, with its Round 1 Categories and first Clue, so similar ones can be told apart. Choosing one asks for
+ * its passcode, unless this PC already knows it.
+ */
+function LobbyPicker({ game, settings, updateSettings, unlocked, run }: {
+  game: JeopardyGame;
+  settings: Settings;
+  updateSettings: SettingsUpdate;
+  unlocked: (id: string) => boolean;
+  run: Act;
+}) {
+  const entries = settings.clueSets;
   const [sets, setSets] = useState<Record<string, ClueSet | null>>({});
+  const [asking, setAsking] = useState<ClueSetEntry | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const choose = (e: ClueSetEntry) => {
+    if (!unlocked(e.id)) return setAsking(e);
+    setAsking(null);
+    run((g) => chooseClueSet(g, e.id));
+  };
   const ids = entries.map((e) => e.id).join(',');
   useEffect(() => {
     let alive = true;
@@ -188,14 +239,31 @@ function LobbyPicker({ game, entries, run }: { game: JeopardyGame; entries: Clue
   return (
     <div className="jp-picker">
       <h2>Choose a Clue Set</h2>
+      {asking && (
+        <PasscodeForm
+          key={asking.id}
+          name={asking.name}
+          expected={passcodeOf(settings, asking.id)}
+          onCancel={() => setAsking(null)}
+          onUnlock={async (hash, isNew) => {
+            const failed = isNew ? await updateSettings((s) => (s ? setClueSetPasscode(s, asking.id, hash) : 'Not loaded.')) : null;
+            setError(failed);
+            if (failed) return;
+            rememberPasscode(asking.id, hash);
+            setAsking(null);
+            run((g) => chooseClueSet(g, asking.id));
+          }}
+        />
+      )}
+      {error && <p className="jp-warn">{error}</p>}
       <div className="jp-picker-list">
         {entries.map((e) => {
           const set = sets[e.id];
           const first = set ? firstClue(set) : null;
           const chosen = game.clueSetId === e.id;
           return (
-            <button key={e.id} className={`jp-picker-card ${chosen ? 'jp-chosen' : ''}`} onClick={() => run((g) => chooseClueSet(g, e.id))} aria-pressed={chosen}>
-              <span className="jp-picker-name">{e.name}</span>
+            <button key={e.id} className={`jp-picker-card ${chosen ? 'jp-chosen' : ''}`} onClick={() => choose(e)} aria-pressed={chosen}>
+              <span className="jp-picker-name">{unlocked(e.id) ? '' : '🔒 '}{e.name}</span>
               {set === undefined ? (
                 <span className="jp-picker-cats">Loading…</span>
               ) : set === null ? (
@@ -302,7 +370,10 @@ function ClueControls({ game, clue, clueSet, run }: { game: JeopardyGame; clue: 
         <button className="jp-eye" onClick={toggleHidden} title={hidden ? 'Show the Correct Response' : 'Hide the Correct Response (for screen sharing)'}>
           {hidden ? '👁 Show' : '👁 Hide'}
         </button>
-        <div className="jp-response-box-text">{hidden ? '••••••' : found?.clue.response || '(no Correct Response written)'}</div>
+        <div className="jp-response-box-text">
+          {hidden ? '••••••' : found?.clue.response || (found?.clue.responseImageUrl ? '' : '(no Correct Response written)')}
+        </div>
+        {!hidden && found?.clue.responseImageUrl && <img className="jp-response-box-img" src={found.clue.responseImageUrl} alt="" />}
       </div>
 
       {clue.stage === 'reading' && <button className="jp-big jp-start" onClick={() => run((g, t) => start(g, t))}>Start <kbd>Space</kbd></button>}

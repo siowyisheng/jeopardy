@@ -20,7 +20,7 @@ export function useJeopardyGame(pollMs = 400) {
 
 export type Act = ReturnType<typeof useJeopardyGame>['act'];
 
-/** The Host passcode, the Jingle and the list of Clue Sets. */
+/** The Jingle and the list of Clue Sets, with their passcodes. */
 export function useSettings(pollMs = 10_000) {
   const { doc, loaded, update } = useSharedDoc<Settings>(SETTINGS_DOC, pollMs);
   useEffect(() => {

@@ -112,6 +112,17 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 .jp-reaction-name { color: var(--c); font-weight: bold; }
 .jp-reaction-time { margin-left: auto; font-family: ui-monospace, Menlo, Consolas, monospace; color: #fff; }
 .jp-reaction-late { font-size: 0.7rem; color: var(--ink-dim); }
+/* Beside the Buzz that set a new Game Record. */
+.jp-reactions li:has(.jp-new-record) { flex-wrap: wrap; }
+.jp-new-record {
+  flex-basis: 100%; text-align: center; font-family: 'Bebas Neue', sans-serif; font-size: 1.7rem; line-height: 1; letter-spacing: 0.08em;
+  background: linear-gradient(180deg, #fff6c9 0%, #f7c64a 45%, #e0862f 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(2px 2px 0 #0009) drop-shadow(0 0 8px #f7c64a88);
+  transform: rotate(-3deg); animation: jp-record-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1), jp-record-glow 1.4s ease-in-out 0.5s infinite alternate;
+}
+@keyframes jp-record-in { from { transform: rotate(-3deg) scale(0.2); opacity: 0; } }
+@keyframes jp-record-glow { to { filter: drop-shadow(2px 2px 0 #0009) drop-shadow(0 0 16px #ffd86b); } }
+.jp-response-box-img { grid-column: 1 / -1; max-width: 100%; max-height: 30vh; object-fit: contain; border-radius: 6px; justify-self: center; }
 
 .jp-scorelist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
 .jp-scorelist li { position: relative; display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.7rem; border-radius: 10px; background: #ffffff0d; }
@@ -176,6 +187,11 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 .jp-audio-small .jp-audio-icon { font-size: clamp(2.5rem, 6vw, 5rem); }
 
 .jp-response { text-align: center; }
+/* A Correct Response with an image: the label, then the image filling the space, then its text. */
+.jp-response:has(.jp-response-img) { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 1vh; }
+.jp-response-pair { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 1vh; }
+.jp-response-pair .jp-clue-img { flex: 1 1 0; height: auto; }
+.jp-response-pair .jp-response-text { flex: none; font-size: clamp(1.8rem, 4vw, 5rem); }
 .jp-response-label { font-size: clamp(1.4rem, 2.6vw, 3rem); color: #cfd6ff; }
 .jp-response-text { font-size: clamp(2.4rem, 6vw, 7rem); color: #f7c64a; text-transform: uppercase; line-height: 1; text-shadow: 3px 4px 0 #0008; animation: jp-pop 0.4s ease-out; }
 @keyframes jp-pop { from { transform: scale(0.6); opacity: 0; } }
@@ -205,8 +221,12 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 .jp-rest { font-size: 1.6rem; display: flex; gap: 2rem; }
 
 /* ---------- Authoring ---------- */
-.jp-author-gate { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 0.8rem; text-align: center; padding: 2rem; }
-.jp-author-gate input, .jp-author input, .jp-author textarea {
+/* Asking for a Clue Set Passcode, or choosing one. */
+.jp-passcode { display: grid; gap: 0.6rem; max-width: 440px; }
+.jp-passcode p { margin: 0; }
+.jp-passcode-buttons { display: flex; gap: 0.4rem; }
+.jp-picker .jp-passcode { margin: 0 auto 1rem; padding: 1rem; border-radius: 12px; background: var(--night-2); outline: 2px solid var(--gold); text-align: left; }
+.jp-passcode input, .jp-author input, .jp-author textarea {
   font: inherit; padding: 0.45em 0.7em; border-radius: 8px; border: 1px solid #d3bc8e66; background: #0004; color: var(--ink); width: 100%;
 }
 .jp-author { padding: 1rem 1.5rem 4rem; }
@@ -232,6 +252,9 @@ kbd { font-family: inherit; font-size: 0.75em; padding: 0.05em 0.45em; border-ra
 .jp-media-preview { max-width: 100%; max-height: 140px; object-fit: contain; border-radius: 6px; }
 .jp-media audio { width: 100%; }
 .jp-author-jingle { margin-top: 2rem; max-width: 600px; display: grid; gap: 0.5rem; }
+.jp-author-jingle h2 { margin: 0; }
+.jp-author-section { margin-top: 1rem; max-width: 600px; display: grid; gap: 0.5rem; }
+.jp-author-section h2, .jp-author-section p { margin: 0; }
 .jp-author-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1.5rem; margin-top: 1rem; align-items: start; }
 .jp-set-list { display: grid; gap: 0.5rem; position: sticky; top: 1rem; }
 .jp-set-item { display: grid; gap: 0.4rem; padding: 0.5rem; border-radius: 10px; background: var(--night-2); }

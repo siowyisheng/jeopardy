@@ -83,6 +83,15 @@ export interface BuzzRecord {
   reactionMs: number;
   /** True for a Buzz that arrived after the Responder was picked: shown, but it never responds. */
   late?: boolean;
+  /** True for the Buzz that set a new Game Record. */
+  newRecord?: boolean;
+}
+
+/** The Game Record: the fastest Buzz of this game, with the Contestant's name as it was then. */
+export interface GameRecord {
+  deviceId: string;
+  name: string;
+  reactionMs: number;
 }
 
 export interface OpenClue {
@@ -125,6 +134,8 @@ export interface JeopardyGame {
   teamsOn: boolean;
   /** Kept while Teams are off, so turning them back on restores them. */
   teams: Team[];
+  /** The fastest Buzz since Begin game, or null before the first. Undo never changes it. */
+  record: GameRecord | null;
   /** The game as it was just before the last Correct/Wrong, for Undo. */
   beforeLastJudgement: Omit<JeopardyGame, 'beforeLastJudgement'> | null;
 }
@@ -162,6 +173,7 @@ export function newJeopardyGame(previous?: JeopardyGame): JeopardyGame {
     penalty: previous?.penalty ?? 'off',
     teamsOn: previous?.teamsOn ?? false,
     teams: (previous?.teams ?? []).map((t) => ({ ...t, score: 0 })),
+    record: null,
     beforeLastJudgement: null,
   };
 }
@@ -172,6 +184,7 @@ export const withDefaults = (game: JeopardyGame): JeopardyGame => ({
   penalty: game.penalty ?? 'off',
   teamsOn: game.teamsOn ?? false,
   teams: game.teams ?? [],
+  record: game.record ?? null,
 });
 
 const contestant = (game: JeopardyGame, deviceId: string) => game.contestants.find((c) => c.deviceId === deviceId);
@@ -432,7 +445,23 @@ export function settle(game: JeopardyGame, window: number, buzzes: ServerBuzz[],
     reactionMs: b.reactionMs,
     ...(b.at > decideAt ? { late: true } : {}),
   }));
-  return { ...game, current: { ...clue, stage: 'answering', buzzes: records, decideAt, responder: best.deviceId, pickedAt: now } };
+  const claimed = claimRecord(game, records);
+  return { ...claimed.game, current: { ...clue, stage: 'answering', buzzes: claimed.buzzes, decideAt, responder: best.deviceId, pickedAt: now } };
+}
+
+/**
+ * Gives the Game Record to the fastest of these Buzzes, if it beats the record outright, and flags that Buzz.
+ * `buzzes` are in the order they reached the server, so on a tie the first to arrive takes it; a tie with the
+ * standing record never takes it.
+ */
+function claimRecord(game: JeopardyGame, buzzes: BuzzRecord[]): { game: JeopardyGame; buzzes: BuzzRecord[] } {
+  const best = buzzes.reduce<BuzzRecord | null>((x, b) => (!x || b.reactionMs < x.reactionMs ? b : x), null);
+  const holder = best && contestant(game, best.deviceId);
+  if (!best || !holder || (game.record && best.reactionMs >= game.record.reactionMs)) return { game, buzzes };
+  return {
+    game: { ...game, record: { deviceId: best.deviceId, name: holder.name, reactionMs: best.reactionMs } },
+    buzzes: buzzes.map((b) => (b === best ? { ...b, newRecord: true } : b)),
+  };
 }
 
 /** Shows a Buzz that reached the server after the Responder was picked. It never responds. */
@@ -440,7 +469,8 @@ export function recordLate(game: JeopardyGame, window: number, b: ServerBuzz): R
   const clue = game.current;
   if (!clue || clue.window !== window || (clue.stage !== 'answering' && clue.stage !== 'revealed')) return 'Not picked yet.';
   if (clue.buzzes.some((x) => x.deviceId === b.deviceId) || !contestant(game, b.deviceId)) return 'Already shown.';
-  return { ...game, current: { ...clue, buzzes: [...clue.buzzes, { deviceId: b.deviceId, reactionMs: b.reactionMs, late: true }] } };
+  const claimed = claimRecord(game, [{ deviceId: b.deviceId, reactionMs: b.reactionMs, late: true }]);
+  return { ...claimed.game, current: { ...clue, buzzes: [...clue.buzzes, ...claimed.buzzes] } };
 }
 
 /** The latest moment any Contestant's own Buzz Timer can still be running, by the server's clock. */

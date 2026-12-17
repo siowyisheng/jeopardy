@@ -97,7 +97,14 @@ export function ClueView({ game, clue, clueSet, children }: {
         ) : revealed ? (
           <div className="jp-response">
             <div className="jp-response-label">{winner ? `${winner.name} got it! +${formatMora(clue.value)}` : 'Nobody got it.'}</div>
-            <div className="jp-response-text">{found.clue.response || '(no Correct Response written)'}</div>
+            {found.clue.responseImageUrl ? (
+              <div className="jp-response-pair">
+                <img className="jp-clue-img jp-response-img" src={found.clue.responseImageUrl} alt="" />
+                {found.clue.response.trim() && <div className="jp-response-text">{found.clue.response}</div>}
+              </div>
+            ) : (
+              <div className="jp-response-text">{found.clue.response || '(no Correct Response written)'}</div>
+            )}
           </div>
         ) : found.clue.kind === 'text' ? (
           <p className="jp-clue-text">{found.clue.text}</p>
@@ -170,6 +177,7 @@ export function ReactionTimes({ game, clue }: { game: JeopardyGame; clue: OpenCl
             <span className="jp-reaction-name">{c.name}</span>
             <span className="jp-reaction-time">{formatReaction(b.reactionMs)}</span>
             {b.late && <span className="jp-reaction-late" title="Reached the server after the Responder was picked">late</span>}
+            {b.newRecord && <span className="jp-new-record" title="The fastest Buzz of this game so far">NEW RECORD!</span>}
           </li>
         );
       })}
